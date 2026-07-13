@@ -40,6 +40,12 @@ private:
     void withInternet();
     void withoutInternet();
 
+    // Reloj por software: la hora vive en RAM y las fuentes (RTC fisico,
+    // NTP, seteo manual) la sincronizan. El chip es opcional.
+    void syncSoftClock(uint32_t localEpoch);
+    void rollForward();
+    uint32_t softEpoch();
+
     TwoWire tWire;
     RtcDS1307<TwoWire> Rtc;
 
@@ -47,6 +53,12 @@ private:
     bool _ntpSynced;
     uint32_t _lastNtpSyncEpoch;
     int8_t _timeZoneOffset;
+
+    bool _rtcPresent;
+    bool _timeValid;
+    uint32_t _epochAtSync;      // epoch local en el ultimo sync
+    unsigned long _millisAtSync;
+    unsigned long _lastChipSync; // ultimo re-sync desde el chip RTC
 };
 
 #endif // CLOCK_H
