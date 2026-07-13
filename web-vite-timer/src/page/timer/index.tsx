@@ -22,6 +22,7 @@ export default function Timer() {
     const clockRef = useRef<HTMLSpanElement>(null);
     const clockSecRef = useRef<HTMLSpanElement>(null);
     const [time, setTime] = useState<number>(new Date().getTime());
+    const [rtcOk, setRtcOk] = useState(true);
     const [retro, setRetro] = useState<'default'|'red'|'green'|'blue'>('blue');
     const [inverse, setInverse] = useState(false);
 
@@ -68,12 +69,23 @@ export default function Timer() {
     useEffect(() => {
         let interval: ReturnType<typeof setInterval>;
         setLoading(true);
+        const startTick = (ms: number) => {
+            setTime(ms);
+            interval = setInterval(() => setTime(time => time + 1000), 1000);
+        };
         PpcApi.getTime().then((response: any) => {
-            setTime(new Date(response.time).getTime());
-            const tick = () => setTime(time => time + 1000);
-            interval = setInterval(() => tick(), 1000);
+            const deviceMs = new Date(response.time).getTime();
+            if (isNaN(deviceMs)) {
+                // El dispositivo no tiene hora valida (sin RTC): usar la del navegador
+                setRtcOk(false);
+                startTick(Date.now());
+            } else {
+                startTick(deviceMs);
+            }
         }).catch((error: any) => {
             console.error(error);
+            setRtcOk(false);
+            startTick(Date.now());
         }).finally(() => {
             setLoading(false);
         });
@@ -434,7 +446,12 @@ export default function Timer() {
                     <h1 className="text-2xl font-bold text-gray-800 dark:text-white">Timer</h1>
                 </div>
                 <div className="flex items-center gap-2 text-gray-800 dark:text-white">
-                    {new Intl.DateTimeFormat(undefined, { day:'2-digit', month: '2-digit', year: '2-digit' }).format(new Date(time)).replace(/\//g, "-")}
+                    {!rtcOk &&
+                        <span className="text-xs text-amber-500" title="RTC no detectado: mostrando la hora del navegador">
+                            <FontAwesomeIcon icon="exclamation-triangle" /> hora local
+                        </span>
+                    }
+                    {new Intl.DateTimeFormat(undefined, { day:'2-digit', month: '2-digit', year: '2-digit' }).format(new Date(isNaN(time) ? Date.now() : time)).replace(/\//g, "-")}
                     <FontAwesomeIcon icon={"calendar"}/>
                 </div>
             </div>
