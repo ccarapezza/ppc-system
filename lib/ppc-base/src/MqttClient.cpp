@@ -11,6 +11,9 @@ void MqttClient::begin(const char* host, uint16_t port, PpcConnection* ppcConnec
 
     mqttClient.setClient(wifiClient);
     mqttClient.setServer(mqttHost, mqttPort);
+    // El default de PubSubClient (256 bytes) no alcanza para el payload de
+    // device info (8 salidas + alarmas): el publish fallaba en silencio
+    mqttClient.setBufferSize(1024);
 
     mqttClient.setCallback([this](char* topic, byte* payload, unsigned int length) {
         String msg;
