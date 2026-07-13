@@ -1,13 +1,40 @@
 #include "TimerService.h"
 #include "AlarmsManager.h"
+#include "OutputStorage.h"
 
 TimerService::TimerService(RelayPort& relay, AlarmsManager& alarms)
     : _relay(relay), _alarms(alarms) {}
 
 bool TimerService::setRelay(int channel, bool state) {
     if (channel < 0 || channel >= _relay.channelCount()) return false;
+    bool changed = (_relay.getState(channel) != state);
     _relay.setState(channel, state);
+    if (changed) persistOutputStates();
     return true;
+}
+
+// Guarda el estado actual de todas las salidas. Solo se llama desde setRelay
+// (comandos manuales por HTTP/MQTT); las alarmas ejecutan por su propio camino
+// y no pasan por aca.
+void TimerService::persistOutputStates() {
+    std::vector<bool> states;
+    for (int i = 0; i < _relay.channelCount(); i++) {
+        states.push_back(_relay.getState(i));
+    }
+    OutputStorage::saveStates(states);
+}
+
+void TimerService::restoreOutputStates() {
+    std::vector<bool> states;
+    if (!OutputStorage::loadStates(states)) return;
+    int count = _relay.channelCount();
+    if ((int)states.size() < count) count = states.size();
+    for (int i = 0; i < count; i++) {
+        // Solo re-encender lo que estaba ON: OFF ya es el estado de arranque
+        if (states[i]) {
+            _relay.setState(i, true);
+        }
+    }
 }
 
 bool TimerService::getRelayState(int channel) const {

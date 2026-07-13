@@ -17,6 +17,8 @@ void TimerModule::setup() {
     _alarms.initStorage();
     // Reassign relay callbacks through the RelayPort interface
     _alarms.reassignRelayFunctions(_relay);
+    // Restore last manually-commanded output states (register in flash)
+    _service.restoreOutputStates();
 }
 
 void TimerModule::loop() {

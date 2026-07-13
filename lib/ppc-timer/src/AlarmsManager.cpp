@@ -67,6 +67,11 @@ void AlarmsManager::alarmLoop(){
 
     Clock& clock = Clock::getInstance();
     RtcDateTime now = clock.getCurrentDateTime();
+    if (!now.IsValid()) {
+        // Sin hora valida (sin RTC ni sync): no evaluar alarmas.
+        // Evita que una alarma a las 00:00 dispare contra la hora en cero.
+        return;
+    }
     int dayOfWeek = now.DayOfWeek();
     Alarm *currentAlarm = firstAlarm;
 

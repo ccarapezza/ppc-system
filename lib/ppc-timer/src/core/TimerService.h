@@ -18,6 +18,9 @@ public:
     int  getRelayPin(int channel) const;
     int  relayCount() const;
 
+    // Restore last manually-commanded output states from flash (called at setup)
+    void restoreOutputStates();
+
     // Alarm delegation
     int  addAlarm(const char* name, int hour, int minute, int channel, bool state);
     int  addAlarmPair(const char* name, int onH, int onM, int offH, int offM,
@@ -30,6 +33,8 @@ public:
     void tick();
 
 private:
+    void persistOutputStates();
+
     RelayPort& _relay;
     AlarmsManager& _alarms;
 };
