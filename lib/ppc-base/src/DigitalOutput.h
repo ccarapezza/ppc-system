@@ -3,57 +3,57 @@
 
 #include <Arduino.h>
 
+/**
+ * Interfaz de salida digital.
+ * Implementaciones: GpioOutput (pin directo del ESP) y
+ * Pcf8574Output (pin de un expansor I2C PCF8574).
+ */
 class DigitalOutput {
-private:
-    uint8_t _pin;        // El pin que controla esta salida
-    bool _state;         // El estado actual de la salida
-    bool _invertLogic;   // Si true, HIGH=apagado, LOW=encendido
-
 public:
+    virtual ~DigitalOutput() {}
+
     /**
-     * Constructor
-     * @param pin El número de pin para controlar
-     * @param invertLogic Si es true, la lógica se invierte (HIGH=apagado, LOW=encendido)
+     * Inicializa la salida en el estado indicado (apagada por defecto).
+     * Las implementaciones no deben generar transiciones si el hardware
+     * ya esta en ese estado (evita glitches en salidas retenidas tras un reset).
      */
-    DigitalOutput(uint8_t pin, bool invertLogic = false);
-    
-    /**
-     * Inicializa el pin como salida
-     */
-    void begin();
-    
+    virtual void begin(bool initialState = false) = 0;
+
     /**
      * Enciende la salida
      */
-    void turnOn();
-    
+    virtual void turnOn() = 0;
+
     /**
      * Apaga la salida
      */
-    void turnOff();
-    
+    virtual void turnOff() = 0;
+
+    /**
+     * Obtiene el número de pin (GPIO o bit P0-P7 del expansor)
+     * @return el número de pin
+     */
+    virtual uint8_t getPin() const = 0;
+
     /**
      * Cambia el estado de la salida (de encendido a apagado o viceversa)
      */
-    void toggle();
-    
+    void toggle() { setState(!_state); }
+
     /**
      * Establece el estado de la salida
      * @param state true para encendido, false para apagado
      */
-    void setState(bool state);
-    
+    void setState(bool state) { state ? turnOn() : turnOff(); }
+
     /**
      * Obtiene el estado actual de la salida
      * @return true si está encendido, false si está apagado
      */
-    bool getState() const;
-    
-    /**
-     * Obtiene el número de pin
-     * @return el número de pin
-     */
-    uint8_t getPin() const;
+    bool getState() const { return _state; }
+
+protected:
+    bool _state = false;
 };
 
 #endif // DIGITAL_OUTPUT_H
