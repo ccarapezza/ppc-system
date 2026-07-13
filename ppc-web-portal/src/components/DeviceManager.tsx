@@ -12,6 +12,7 @@ const deviceTypeBadge: Record<DeviceType, { label: string; className: string }> 
   thm: { label: 'THM', className: 'bg-teal-100 text-teal-800' },
   temp: { label: 'Temp', className: 'bg-orange-100 text-orange-800' },
   full: { label: 'Full', className: 'bg-indigo-100 text-indigo-800' },
+  board: { label: 'Board', className: 'bg-emerald-100 text-emerald-800' },
 };
 
 interface DeviceCardProps {

@@ -1,7 +1,7 @@
 // Tipos para la integración MQTT/WebSocket
 
 // Tipos de dispositivo que coinciden con el firmware
-export type DeviceType = 'base' | 'timer' | 'thm' | 'temp' | 'full';
+export type DeviceType = 'base' | 'timer' | 'thm' | 'temp' | 'full' | 'board';
 
 // Etapas de crecimiento VPD (del firmware VpdCalculator::stageName())
 export type VpdStage =

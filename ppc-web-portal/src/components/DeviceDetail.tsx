@@ -135,7 +135,7 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
               )}
 
               {/* Module panels — composable por tipo de dispositivo */}
-              {(['timer', 'full'].includes(device.device_type)) && (
+              {(['timer', 'full', 'board'].includes(device.device_type)) && (
                 <TimerPanel
                   digitalOutputs={deviceInfo.digitalOutputs}
                   alarms={deviceInfo.alarms}
@@ -143,7 +143,7 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
                 />
               )}
 
-              {(['thm', 'full'].includes(device.device_type)) && (
+              {(['thm', 'full', 'board'].includes(device.device_type)) && (
                 <ThmPanel
                   temperature={deviceInfo.temperature}
                   humidity={deviceInfo.humidity}
