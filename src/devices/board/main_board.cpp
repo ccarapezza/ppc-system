@@ -12,8 +12,10 @@
 #define DHT_PIN     2   // GPIO2 — J7 EnchufeSensDh (pin de boot: requiere pull-up)
 
 PpcApplication app("PPC-B1000", "board");
-// En la placa A0-A2 van a GND (0x27 solo en el banco de pruebas con el modulo suelto)
-Pcf8574Bus expander;
+// PCB custom: A0-A2 a GND = direccion 0x20 (verificado en el esquema, net GND).
+// OJO: el banco de pruebas con NodeMCU + modulo suelto usa 0x27 (A0-A2 con
+// pull-up) -> ese es el default de Pcf8574Bus y lo usa el env ppc-pcf-test.
+Pcf8574Bus expander(0x20);
 DigitalOutput* outputs[3];
 
 void setup() {

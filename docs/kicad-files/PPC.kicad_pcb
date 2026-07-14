@@ -2823,7 +2823,7 @@
 		(at 126.84 44 90)
 		(descr "Through hole straight socket strip, 1x08, 2.54mm pitch, single row (from Kicad 4.0.7), script generated")
 		(tags "Through hole socket strip THT 1x08 2.54mm single row")
-		(property "Reference" "EnchufePantalla1"
+		(property "Reference" "J12"
 			(at 0 -2.77 90)
 			(layer "F.SilkS")
 			(hide yes)
