@@ -90,43 +90,47 @@
   <p class="eyebrow">PPC System · Hardware</p>
   <h1>Esquema de referencia del board custom</h1>
   <p class="lede">
-    Versión de referencia del circuito, hoja por hoja, para comparar contra
-    <span class="mono">docs/scheme_custom_board.jpeg</span>. Incorpora las correcciones
-    discutidas: driver del relé activo por LOW (boot-safe con el PCF8574), strapping
-    completo del ESP-12E, pull-ups explícitos del bus I²C, dirección <span class="mono">0x27</span>
-    y RTC alimentado correctamente. Al final, la tabla de diferencias contra tu esquema actual.
+    Versión de referencia del circuito, hoja por hoja. Refleja el estado tras la
+    <strong>iteración 1 aplicada al proyecto KiCad real</strong> (<span class="mono">docs/kicad-files/PPC.kicad_sch</span>,
+    ERC en 0 errores): driver del relé de un solo N-FET low-side, strapping completo del
+    ESP-12E, pull-ups explícitos del bus I²C, dirección <span class="mono">0x20</span> en placa
+    (<span class="mono">0x27</span> en el banco de pruebas) y RTC alimentado de 5 V.
+    Al final, el estado de cada corrección.
   </p>
   <div id="hojas"></div>
 
-  <h2 class="cmp">Diferencias contra tu esquema actual</h2>
+  <h2 class="cmp">Estado de las correcciones (iteración 1)</h2>
   <div class="table-wrap">
   <table>
-    <thead><tr><th>#</th><th>Tema</th><th>Tu esquema</th><th>Esta referencia</th></tr></thead>
+    <thead><tr><th>#</th><th>Tema</th><th>Resolución</th><th>Estado</th></tr></thead>
     <tbody>
       <tr><td>1</td><td><strong>Driver del relé K1</strong></td>
-        <td>2N7002 activo por ALTO con pull-down de 10 kΩ — el alto débil del PCF (~100 µA) deja el gate en ~1 V y el relé queda pegado en el power-on</td>
-        <td>Etapa inversora BC557 (activo por LOW): el PCF solo hunde corriente, y el estado alto de power-on = relé apagado</td></tr>
+        <td>Un solo N-FET low-side (decisión final, por eficiencia): P0 → R2 220 → gate 2N7002; <strong>R1 pasó de 10K a 100K</strong> — con 10K el alto débil del PCF (~100 µA) dejaba el gate en ~1 V. Trade-off aceptado: blip de ~1-2 s en el power-on.</td>
+        <td>✔ Aplicado</td></tr>
       <tr><td>2</td><td><strong>Dirección del PCF8574</strong></td>
-        <td>A0–A2 a GND = <span class="mono">0x20</span></td>
-        <td>A0–A2 a 3V3 = <span class="mono">0x27</span>, coincide con el firmware y con el módulo del banco</td></tr>
-      <tr><td>3</td><td><strong>RTC</strong></td>
-        <td>DS1307 a 3.3 V (fuera de spec, 4.5–5.5 V)</td>
-        <td>DS1307 a 5 V con pull-ups del bus a 3V3 (su VIH de 2.2 V lo permite) — o DS3231 si preferís 3V3 y precisión</td></tr>
+        <td>Se mantiene A0–A2 a GND = <span class="mono">0x20</span>; el firmware <span class="mono">ppc-board</span> usa 0x20 y queda documentado que el banco (NodeMCU + módulo) usa <span class="mono">0x27</span> (<span class="mono">ppc-pcf-test</span>).</td>
+        <td>✔ Decidido</td></tr>
+      <tr><td>3</td><td><strong>RTC a 5 V</strong></td>
+        <td>VCC del DS1307 movido al riel de 5 V (los pull-ups del bus a 3V3 mantienen el I²C seguro; su VIH es 2.2 V).</td>
+        <td>✔ Aplicado</td></tr>
       <tr><td>4</td><td><strong>Pull-ups I²C</strong></td>
-        <td>No se ven explícitos en el esquema</td>
-        <td>4.7 kΩ a 3V3 en SDA y SCL, una sola vez en el bus</td></tr>
-      <tr><td>5</td><td><strong>LEDs de estado</strong></td>
-        <td>En P del PCF (polaridad no clara en la imagen)</td>
-        <td>Activo por LOW: 3V3 → R 330 → LED → P6/P7, el PCF hunde los ~8 mA</td></tr>
-      <tr><td>6</td><td><strong>IO9 / IO10</strong></td>
-        <td>Ruteados a conector</td>
-        <td>Sin usar: son los pines de la flash interna del ESP-12E (SD_D2/SD_D3); usarlos cuelga el módulo salvo flash en modo DOUT</td></tr>
-      <tr><td>7</td><td><strong>DS18B20</strong></td>
-        <td>No contemplado</td>
-        <td>Dos puertos de sensor universales (hoja 6): el mismo PCB se ensambla con DHT, DS18B20 o ambos, poblando resistencias de 0 Ω</td></tr>
-      <tr><td>8</td><td><strong>Pantalla</strong></td>
-        <td>Conector con IO12–IO16 (¿SPI?)</td>
-        <td>Sugerencia: OLED I²C (SSD1306) sobre el mismo bus — libera IO12/13/14 para botones y 1-Wire, y elimina el “solo sin pantalla” de LEDs y sensores</td></tr>
+        <td>R14/R15 de 4.7 kΩ a 3V3 en SCL/SDA, y las redes quedaron etiquetadas <span class="mono">SDA</span>/<span class="mono">SCL</span>.</td>
+        <td>✔ Aplicado</td></tr>
+      <tr><td>5</td><td><strong>Riel “-5V”</strong></td>
+        <td>Renombrado a +5V en todo el esquema (era la salida de 5 V de la fuente).</td>
+        <td>✔ Aplicado</td></tr>
+      <tr><td>6</td><td><strong>VDD del PCF8574</strong></td>
+        <td>Hallazgo del ERC: el pin VDD nunca estuvo cableado al 3V3 — cable agregado.</td>
+        <td>✔ Aplicado</td></tr>
+      <tr><td>7</td><td><strong>IO9 / IO10 y pines de flash</strong></td>
+        <td>El ERC demostró que ya estaban sin conectar (la advertencia original venía de leer la imagen); se marcaron con ✗ de no-conexión junto a SCLK/CS0/MOSI/MISO, INT del PCF y SQW del RTC.</td>
+        <td>✔ Verificado</td></tr>
+      <tr><td>8</td><td><strong>DS18B20</strong></td>
+        <td>Puertos de sensor universales por stuffing de 0 Ω (hoja 6) — propuesta para la próxima revisión del PCB.</td>
+        <td>◌ Pendiente</td></tr>
+      <tr><td>9</td><td><strong>Pantalla I²C</strong></td>
+        <td>Sugerencia: OLED SSD1306 sobre el mismo bus libera IO12/13/14 y elimina los “solo sin pantalla”.</td>
+        <td>◌ Pendiente</td></tr>
     </tbody>
   </table>
   </div>
@@ -419,12 +423,14 @@ const HOJAS = [];
     topPin: 'VDD', bottomPin: 'VSS' });
   net(svg, 120, pcf.SDA.y, 'SDA', 'end'); wire(svg, [[126, pcf.SDA.y], [pcf.SDA.x, pcf.SDA.y]]); dot(svg, 200, pcf.SDA.y);
   net(svg, 120, pcf.SCL.y, 'SCL', 'end'); wire(svg, [[126, pcf.SCL.y], [pcf.SCL.x, pcf.SCL.y]]); dot(svg, 244, pcf.SCL.y);
-  // A0-A2 a 3V3 = 0x27
+  // A0-A2 a GND = 0x20 (en el banco, el modulo suelto usa 0x27)
   wire(svg, [[pcf.A0.x, pcf.A0.y], [300, pcf.A0.y], [300, pcf.A2.y], [pcf.A2.x, pcf.A2.y]]);
   wire(svg, [[pcf.A1.x, pcf.A1.y], [300, pcf.A1.y]]);
-  dot(svg, 300, pcf.A0.y); dot(svg, 300, pcf.A1.y);
-  pflag(svg, 300, pcf.A0.y, '3V3');
-  txt(svg, 262, pcf.A1.y + 16, '= 0x27', { fill: 'var(--sch-net)', w: 700 });
+  dot(svg, 300, pcf.A1.y); dot(svg, 300, pcf.A2.y);
+  wire(svg, [[300, pcf.A2.y], [300, pcf.A2.y + 8]]);
+  gnd(svg, 300, pcf.A2.y + 8);
+  txt(svg, 254, pcf.A1.y + 16, '= 0x20', { fill: 'var(--sch-net)', w: 700 });
+  txt(svg, 236, pcf.A1.y + 28, '(banco: 0x27)', { size: 9.5 });
   txt(svg, pcf.INT.x - 26, pcf.INT.y + 3.5, 'n/c', {});
   // VDD/VSS
   pflag(svg, pcf.VDD.x, pcf.VDD.y, '3V3'); gnd(svg, pcf.VSS.x, pcf.VSS.y + 2);
@@ -454,44 +460,34 @@ const HOJAS = [];
   net(svg, j8.SDA.x + 6, j8.SDA.y, 'SDA'); net(svg, j8.SCL.x + 6, j8.SCL.y, 'SCL');
   wire(svg, [[j8.GND.x, j8.GND.y], [j8.GND.x + 8, j8.GND.y]]); gnd(svg, j8.GND.x + 8, j8.GND.y);
   HOJAS.push({ num: 3, title: 'Bus I²C — expansor y RTC', svg,
-    desc: 'Un solo par de pull-ups de 4.7 kΩ a 3V3 para todo el bus. A0–A2 del PCF van a 3V3 para que la dirección sea 0x27, la misma del módulo del banco y del firmware. El DS1307 se alimenta de 5 V (su spec) — el bus sigue siendo seguro para el ESP porque los pull-ups van a 3V3 y el VIH del DS1307 es 2.2 V.',
+    desc: 'Un solo par de pull-ups de 4.7 kΩ a 3V3 para todo el bus (R14/R15, aplicados en la iteración 1). A0–A2 del PCF quedan a GND = dirección 0x20 (decisión de placa; el banco de pruebas con módulo suelto usa 0x27 y así lo documenta el firmware). El DS1307 se alimenta de 5 V (su spec) — el bus sigue siendo seguro para el ESP porque los pull-ups van a 3V3 y el VIH del DS1307 es 2.2 V.',
     notes: ['Alternativa al DS1307: DS3231 — funciona a 3V3 directo, tiene TCXO (mucha más precisión) y el firmware se adapta cambiando una línea (RtcDS3231 en vez de RtcDS1307, misma librería Makuna).'] });
 }
 
-// HOJA 4 — Salidas: driver del relé corregido, LEDs y header
+// HOJA 4 — Salidas: driver de un solo N-FET, LEDs y header
 {
-  const svg = makeSvg(920, 400, 'Hoja 4: salidas — relé onboard, LEDs y header J11');
-  // etapa inversora PNP + NMOS
+  const svg = makeSvg(920, 400, 'Hoja 4: salidas — rele onboard con N-FET low-side, LEDs y header J11');
+  // etapa minima: P0 -> R2 serie -> gate; R1 pull-down alto
   net(svg, 40, 150, 'P0');
-  resH(svg, 64, 130, 150, 'R13', '4.7K');
+  resH(svg, 64, 130, 150, 'R2', '220');
   wire(svg, [[130, 150], [186, 150]]); dot(svg, 160, 150);
-  // pull-up base-emisor
-  resV(svg, 160, 106, 150, 'R14', '10K');
-  const q3 = { cx: 200, cy: 150 };
-  pnp(svg, q3.cx, q3.cy, 'Q3 BC557');
-  // emisor a 3V3 (rail y=92)
-  wire(svg, [[q3.cx + 6, q3.cy - 14], [q3.cx + 6, 92], [160, 92], [160, 106]]);
-  dot(svg, 206, 92); pflag(svg, 206, 92, '3V3');
-  // colector a nodo gate
-  wire(svg, [[q3.cx + 6, q3.cy + 14], [q3.cx + 6, 210], [300, 210]]);
-  dot(svg, 264, 210); resV(svg, 264, 210, 262, 'R1', '10K'); gnd(svg, 264, 262);
-  const q2 = { cx: 314, cy: 210 };
+  resV(svg, 160, 150, 202, 'R1', '100K'); gnd(svg, 160, 202);
+  const q2 = { cx: 200, cy: 150 };
   nmos(svg, q2.cx, q2.cy, 'Q2 2N7002');
   gnd(svg, q2.cx + 6, q2.cy + 14);
   // bobina K1 + flyback
-  wire(svg, [[q2.cx + 6, q2.cy - 14], [q2.cx + 6, 158]]);
-  svg.appendChild(el('rect', { x: q2.cx - 2, y: 108, width: 16, height: 50,
+  wire(svg, [[q2.cx + 6, q2.cy - 14], [q2.cx + 6, 118]]);
+  svg.appendChild(el('rect', { x: q2.cx - 2, y: 68, width: 16, height: 50,
     fill: 'var(--ic-fill)', stroke: 'var(--sch-sym)', 'stroke-width': 1.8 }));
-  ref(svg, q2.cx + 22, 130, 'K1'); txt(svg, q2.cx + 22, 142, 'bobina 5V');
-  wire(svg, [[q2.cx + 6, 108], [q2.cx + 6, 76]]);
-  dot(svg, q2.cx + 6, 88); pflag(svg, q2.cx + 6, 76, '5V');
-  // flyback D1
-  wire(svg, [[q2.cx + 6, 88], [396, 88]]);
-  diodeV(svg, 396, 88, 176, 'D1 M7', '', { up: true });
-  wire(svg, [[396, 176], [q2.cx + 6, 176]]); dot(svg, q2.cx + 6, 176);
+  ref(svg, q2.cx + 22, 90, 'K1'); txt(svg, q2.cx + 22, 102, 'bobina 5V');
+  wire(svg, [[q2.cx + 6, 68], [q2.cx + 6, 44]]);
+  dot(svg, q2.cx + 6, 52); pflag(svg, q2.cx + 6, 44, '5V');
+  wire(svg, [[q2.cx + 6, 52], [282, 52]]);
+  diodeV(svg, 282, 52, 130, 'D1 M7', '', { up: true });
+  wire(svg, [[282, 130], [q2.cx + 6, 130]]); dot(svg, q2.cx + 6, 130);
   // contactos
-  const pvt = { x: 500, y: 130 };
-  svg.appendChild(el('path', { d: `M ${q2.cx + 14} 130 L ${pvt.x - 44} 130`,
+  const pvt = { x: 420, y: 90 };
+  svg.appendChild(el('path', { d: `M ${q2.cx + 14} 90 L ${pvt.x - 44} 90`,
     stroke: 'var(--sch-sym)', 'stroke-width': 1, 'stroke-dasharray': '3 4' }));
   net(svg, pvt.x - 38, pvt.y, 'AC_L'); wire(svg, [[pvt.x - 8, pvt.y], [pvt.x, pvt.y]]);
   dot(svg, pvt.x, pvt.y);
@@ -503,7 +499,7 @@ const HOJAS = [];
   wire(svg, [[pvt.x + 36, pvt.y + 12], [pvt.x + 52, pvt.y + 12]]);
   txt(svg, pvt.x + 56, pvt.y + 15, 'NC n/c', {});
   // LEDs activo-LOW
-  pflag(svg, 120, 330, '3V3'); wire(svg, [[120, 330], [120, 330]]);
+  pflag(svg, 120, 330, '3V3');
   resH(svg, 120, 176, 330, 'R5', '330'); ledH(svg, 176, 224, 330, 'LED1');
   wire(svg, [[224, 330], [250, 330]]); net(svg, 256, 330, 'P6');
   pflag(svg, 330, 330, '3V3');
@@ -516,9 +512,10 @@ const HOJAS = [];
   for (const p of ['P1', 'P2', 'P3', 'P4', 'P5']) net(svg, j11[p].x + 6, j11[p].y, p);
   pflag(svg, j11['5V'].x + 8, j11['5V'].y, '5V');
   wire(svg, [[j11.GND.x, j11.GND.y], [j11.GND.x + 8, j11.GND.y]]); gnd(svg, j11.GND.x + 8, j11.GND.y);
-  HOJAS.push({ num: 4, title: 'Salidas — driver corregido, LEDs y header', svg,
-    desc: 'La corrección principal: P0 en LOW enciende el relé. El PCF hunde la base de Q3 (BC557) a través de R13; Q3 con el emisor en 3V3 entrega un nivel de gate firme al 2N7002, que conmuta la bobina de 5 V. En el power-on (P0 alto débil) R14 mantiene a Q3 cortado y R1 el gate a GND: relé apagado, garantizado.',
-    notes: ['El PCF8574 hunde hasta 25 mA por pin pero solo entrega ~100 µA en alto — por eso toda carga se cuelga de 3V3/5V y se activa hundiendo a LOW. El header J11 queda directamente compatible con módulos de relé comerciales (activos por LOW).'] });
+  HOJAS.push({ num: 4, title: 'Salidas — N-FET low-side, LEDs y header', svg,
+    desc: 'Decision final (aplicada al KiCad real): un solo N-FET low-side por eficiencia. P0 carga el gate (capacitivo puro) a traves de R2; la clave es R1 = 100K — define OFF con el bus muerto pero no pelea contra el alto debil del PCF (~100 uA), que con 10K dejaba el gate en ~1 V. Cero corriente estatica en ambos estados y minimo BOM.',
+    notes: ['Trade-off aceptado: la etapa es activa por HIGH, asi que un corte de energia real produce un blip de ~1-2 s en el rele al volver (el PCF enciende con todo en alto hasta que el firmware escribe el estado guardado). Los resets del ESP no parpadean: el PCF retiene sus salidas y el firmware no re-escribe niveles ya presentes.',
+            'P0 es el unico canal activo-HIGH (firmware ppc-board: invertLogic=false). P1-P7 del header J11 y los LEDs siguen activo-LOW, compatibles con modulos de rele comerciales.'] });
 }
 
 // HOJA 5 — Sensado: ACS712 + divisor + LDR

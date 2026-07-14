@@ -432,7 +432,7 @@ const VARIANTS = [
       ['GPIO4 / GPIO5', 'SDA / SCL — PCF8574, DS1307 y header J8', 'Mismo mapeo que D2/D1 del NodeMCU'],
       ['GPIO2', 'DHT22 (J7 EnchufeSensDh)', 'Pin de boot — necesita el pull-up del módulo; ver nota'],
       ['ADC', 'ACS712 VIOUT vía divisor 40K/10K', 'O el LDR — nunca los dos a la vez'],
-      ['PCF P0', 'Q2 → relé K1 → Salida Luz (J3)', 'Ver advertencia del driver'],
+      ['PCF P0', 'Q2 → relé K1 → Salida Luz (J3)', 'N-FET low-side activo-HIGH: R2 220 serie, R1 100K pull-down'],
       ['PCF P1–P7', 'Header J11', 'Para módulos de relé externos'],
       ['3V3', 'PCF8574 · DS1307 · DHT22', 'AMS1117-3.3 onboard'],
       ['5V', 'ACS712 · bobina de K1', 'Conversor AC/DC onboard'],
@@ -443,10 +443,9 @@ const VARIANTS = [
       'DS18B20: hoy la placa no lo contempla. Sugerencia para la próxima revisión: un conector de 3 pines en GPIO14 con footprint para el pull-up de 4,7 kΩ (es el pin que el firmware full ya usa por defecto).',
     ],
     warning: [
-      '<strong>Driver del relé onboard:</strong> Q2 (canal N) se activa con P0 en ALTO, pero el PCF8574 solo maneja bien el estado BAJO — el alto es una fuente débil (~100 µA) que contra la R1 de 10 kΩ a GND deja el gate en ~1 V, al borde del umbral del 2N7002: puede no encender. Y además el chip arranca con P0 en alto → el relé queda pegado en cada power-on hasta que el firmware lo baja. Recomendación: invertir la etapa a activo por LOW (como los módulos comerciales: PNP u optoacoplador con el cátodo a P0), que es también el default del firmware.',
-      '<strong>Dirección I²C:</strong> en la placa A0–A2 van a GND → <span class="mono">0x20</span>, pero el firmware está en <span class="mono">0x27</span> (el módulo del banco de pruebas). Antes de fabricar: o se cambia el strap a VDD, o se ajusta <span class="mono">PCF8574_ADDR</span>.',
-      '<strong>DS1307 a 3.3 V está fuera de especificación</strong> (el datasheet pide 4.5–5.5 V): puede funcionar, pero marginal. Opciones: alimentarlo de 5 V (el bus queda seguro igual porque los pull-ups van a 3.3 V y su VIH es 2.2 V), o pasar a un DS3231 (2.3–5.5 V, más preciso, y el firmware es compatible cambiando una línea).',
+      '<strong>Blip de power-on (trade-off aceptado):</strong> el driver del relé onboard es un solo N-FET activo por HIGH (decisión de eficiencia, iteración 1: R1 pasó de 10K a 100K para que el alto débil del PCF cargue el gate). En un corte de energía real, el relé queda activado ~1-2 s hasta que el firmware escribe el estado guardado; los resets del ESP no parpadean.',
     ],
+    extra: `<p class="note" style="margin-top:14px"><strong>Resueltos en la iteración 1 del KiCad</strong> (commit <span class="mono">b3bf9e2</span>+): dirección I²C definida — placa <span class="mono">0x20</span> (firmware <span class="mono">ppc-board</span>) y banco <span class="mono">0x27</span> (<span class="mono">ppc-pcf-test</span>); DS1307 alimentado de 5 V; pull-ups I²C de 4.7 kΩ agregados; VDD del PCF cableado (faltaba); riel “-5V” renombrado a +5V; ERC en 0 errores.</p>`,
   },
 ];
 
@@ -677,6 +676,11 @@ for (const v of VARIANTS) {
     p.className = 'warning';
     p.innerHTML = w;
     s.appendChild(p);
+  }
+  if (v.extra) {
+    const d = document.createElement('div');
+    d.innerHTML = v.extra;
+    s.appendChild(d);
   }
   container.appendChild(s);
 }
