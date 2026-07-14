@@ -31,12 +31,16 @@ void setup() {
     std::vector<bool> saved;
     OutputStorage::loadStates(saved);
 
-    // P0 dispara el rele onboard (Q2), P1-P2 salen por el header J11
+    // P0: rele onboard via N-FET low-side (Q2 2N7002, gate directo con
+    // R serie 220 y pull-down 100K) -> activo por HIGH. Nota: en un corte de
+    // energia real el rele da un blip de ~1-2s (el PCF enciende en alto).
+    // P1-P2: header J11 para modulos de rele comerciales -> activo por LOW.
     expander.begin(I2C_SDA_PIN, I2C_SCL_PIN);
-    outputs[0] = new Pcf8574Output(expander, 0);
-    outputs[1] = new Pcf8574Output(expander, 1);
-    outputs[2] = new Pcf8574Output(expander, 2);
-    for (int i = 0; i < 3; i++) outputs[i]->begin(i < (int)saved.size() && saved[i]);
+    for (int i = 0; i < 3; i++) {
+        bool invertLogic = (i != 0);
+        outputs[i] = new Pcf8574Output(expander, i, invertLogic);
+        outputs[i]->begin(i < (int)saved.size() && saved[i]);
+    }
 
     app.addModule(new TimerModule(outputs, 3,
                                    app.mqtt(), app.logger(),
