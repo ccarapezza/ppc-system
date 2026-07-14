@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cableado NodeMCU — PPC System</title>
+</head>
+<body>
+<style>
+  :root {
+    --bg: #f5f7f3;
+    --panel: #ffffff;
+    --panel-edge: #dde4dc;
+    --ink: #1c2420;
+    --ink-soft: #55635b;
+    --accent: #1f7a54;
+    --accent-soft: #e2f0e8;
+    --warn: #a05e12;
+    --warn-bg: #faf1e2;
+    --warn-edge: #e3c795;
+    --chip-bg: #223029;
+    --chip-ink: #cfe6d6;
+    --w-v33: #c2483c;
+    --w-v5: #8e2f2f;
+    --w-gnd: #6b7570;
+    --w-sda: #3670b5;
+    --w-scl: #2492a0;
+    --w-data: #c08a1e;
+    --w-ctl: #7a5cb0;
+    --board-fill: #2c5c46;
+    --board-edge: #1d4433;
+    --board-ink: #ddefe3;
+    --comp-fill: #ffffff;
+    --comp-edge: #b9c6bc;
+    --pin-fill: #f0f4ee;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101614;
+      --panel: #17201b;
+      --panel-edge: #263129;
+      --ink: #e5ede7;
+      --ink-soft: #94a49a;
+      --accent: #4cc38a;
+      --accent-soft: #1c2f25;
+      --warn: #e2a94e;
+      --warn-bg: #2a2115;
+      --warn-edge: #57431f;
+      --chip-bg: #0d1411;
+      --chip-ink: #9fd8b4;
+      --w-v33: #e06a5c;
+      --w-v5: #c04848;
+      --w-gnd: #8b968f;
+      --w-sda: #6ba3e0;
+      --w-scl: #55bfcc;
+      --w-data: #dfae4a;
+      --w-ctl: #a98fdd;
+      --board-fill: #1e4936;
+      --board-edge: #0f2c1f;
+      --board-ink: #cfe8d8;
+      --comp-fill: #1b2620;
+      --comp-edge: #35443a;
+      --pin-fill: #121a15;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #101614;
+    --panel: #17201b;
+    --panel-edge: #263129;
+    --ink: #e5ede7;
+    --ink-soft: #94a49a;
+    --accent: #4cc38a;
+    --accent-soft: #1c2f25;
+    --warn: #e2a94e;
+    --warn-bg: #2a2115;
+    --warn-edge: #57431f;
+    --chip-bg: #0d1411;
+    --chip-ink: #9fd8b4;
+    --w-v33: #e06a5c;
+    --w-v5: #c04848;
+    --w-gnd: #8b968f;
+    --w-sda: #6ba3e0;
+    --w-scl: #55bfcc;
+    --w-data: #dfae4a;
+    --w-ctl: #a98fdd;
+    --board-fill: #1e4936;
+    --board-edge: #0f2c1f;
+    --board-ink: #cfe8d8;
+    --comp-fill: #1b2620;
+    --comp-edge: #35443a;
+    --pin-fill: #121a15;
+  }
+  :root[data-theme="light"] {
+    --bg: #f5f7f3;
+    --panel: #ffffff;
+    --panel-edge: #dde4dc;
+    --ink: #1c2420;
+    --ink-soft: #55635b;
+    --accent: #1f7a54;
+    --accent-soft: #e2f0e8;
+    --warn: #a05e12;
+    --warn-bg: #faf1e2;
+    --warn-edge: #e3c795;
+    --chip-bg: #223029;
+    --chip-ink: #cfe6d6;
+    --w-v33: #c2483c;
+    --w-v5: #8e2f2f;
+    --w-gnd: #6b7570;
+    --w-sda: #3670b5;
+    --w-scl: #2492a0;
+    --w-data: #c08a1e;
+    --w-ctl: #7a5cb0;
+    --board-fill: #2c5c46;
+    --board-edge: #1d4433;
+    --board-ink: #ddefe3;
+    --comp-fill: #ffffff;
+    --comp-edge: #b9c6bc;
+    --pin-fill: #f0f4ee;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.6 system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  .mono { font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace; }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 20px 80px; }
+
+  .eyebrow {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12px; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--accent); margin: 0 0 10px;
+  }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; text-wrap: balance; }
+  .lede { color: var(--ink-soft); max-width: 62ch; margin: 0 0 26px; }
+
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 10px 22px;
+    background: var(--panel); border: 1px solid var(--panel-edge);
+    border-radius: 8px; padding: 14px 18px; margin-bottom: 36px;
+    font-size: 13.5px;
+  }
+  .legend-item { display: flex; align-items: center; gap: 8px; color: var(--ink-soft); }
+  .swatch { width: 22px; height: 4px; border-radius: 2px; flex: none; }
+
+  section.variant {
+    background: var(--panel); border: 1px solid var(--panel-edge);
+    border-radius: 10px; padding: 26px 28px 22px; margin-bottom: 30px;
+  }
+  .variant-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+  .variant-head h2 { font-size: 21px; margin: 0; }
+  .env-chip {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12px; background: var(--chip-bg); color: var(--chip-ink);
+    border-radius: 5px; padding: 3px 9px;
+  }
+  .variant-desc { color: var(--ink-soft); font-size: 14.5px; margin: 0 0 18px; max-width: 68ch; }
+
+  .diagram-wrap { overflow-x: auto; margin: 0 0 18px; }
+  .diagram-wrap svg { display: block; min-width: 640px; width: 100%; height: auto; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--panel-edge); }
+  th {
+    font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--ink-soft); font-weight: 600;
+  }
+  td.pin { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; white-space: nowrap; }
+  .table-wrap { overflow-x: auto; }
+
+  .note {
+    font-size: 14px; color: var(--ink-soft);
+    margin: 14px 0 0; padding-left: 14px;
+    border-left: 3px solid var(--accent);
+  }
+  .warning {
+    font-size: 14px; margin: 14px 0 0; padding: 10px 14px;
+    background: var(--warn-bg); border: 1px solid var(--warn-edge);
+    border-radius: 7px; color: var(--warn);
+  }
+  .warning strong { color: inherit; }
+
+  .pinmap { margin-bottom: 36px; }
+  .pinmap h2 { font-size: 21px; margin: 0 0 12px; }
+
+  h2.group-title {
+    font-size: 15px; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--ink-soft); margin: 42px 0 16px;
+  }
+  code {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: .88em; background: var(--accent-soft); color: var(--accent);
+    padding: 1px 6px; border-radius: 4px;
+  }
+  footer { color: var(--ink-soft); font-size: 13px; margin-top: 40px; max-width: 70ch; }
+</style>
+
+<main>
+  <p class="eyebrow">PPC System · Hardware</p>
+  <h1>Cableado NodeMCU por variante de dispositivo</h1>
+  <p class="lede">
+    Guía de conexión para las cinco variantes de firmware sobre NodeMCU v2 (ESP8266).
+    Desde esta versión los relés van por el expansor <strong>PCF8574 en <span class="mono">0x27</span></strong>
+    (bus I²C en D2/D1), compartiendo bus con el RTC DS1307.
+  </p>
+
+  <div class="legend" id="legend"></div>
+
+  <div class="pinmap">
+    <h2>Mapa general de pines</h2>
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>Pin</th><th>GPIO</th><th>Función en PPC</th><th>Lo usan</th></tr></thead>
+      <tbody>
+        <tr><td class="pin">D1</td><td class="pin">GPIO5</td><td>I²C SCL — PCF8574 + RTC DS1307</td><td>timer, full <span style="color:var(--ink-soft)">(y thm/temp si agregan RTC)</span></td></tr>
+        <tr><td class="pin">D2</td><td class="pin">GPIO4</td><td>I²C SDA — PCF8574 + RTC DS1307</td><td>timer, full — <strong>en thm hoy lo usa el DHT22 (ver conflicto)</strong></td></tr>
+        <tr><td class="pin">D4</td><td class="pin">GPIO2</td><td>DS18B20 (1-Wire, pull-up 4,7 kΩ obligatorio)</td><td>temp, full</td></tr>
+        <tr><td class="pin">D5</td><td class="pin">GPIO14</td><td>DHT22 (datos)</td><td>full <span style="color:var(--ink-soft)">(recomendado también para thm)</span></td></tr>
+        <tr><td class="pin">3V3</td><td class="pin">—</td><td>Alimentación de PCF8574, DHT22 y DS18B20</td><td>todas</td></tr>
+        <tr><td class="pin">VIN</td><td class="pin">—</td><td>5 V del USB — módulo de relés y RTC</td><td>timer, full</td></tr>
+        <tr><td class="pin">D0, D6, D7</td><td class="pin">GPIO16/12/13</td><td><s>Relés directos</s> — liberados al pasar al PCF8574</td><td>ninguna</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <h2 class="group-title">Variantes</h2>
+  <div id="variants"></div>
+
+  <footer>
+    <strong>Alimentación:</strong> NodeMCU por USB (5 V). El PCF8574 se alimenta de 3V3 para que SDA/SCL
+    queden en niveles seguros para el ESP8266. El módulo de relés se alimenta de VIN (5 V) con GND común;
+    si tu módulo tiene jumper JD-VCC, dejalo puesto (o alimentá JD-VCC aparte si querés aislación total).
+    Dirección <span class="mono">0x27</span> = PCF8574 con A0–A2 en alto (en los módulos típicos, sin jumpers puestos).
+  </footer>
+</main>
+
+<script>
+const CSSVAR = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+const SIGNALS = {
+  v33:  { css: '--w-v33',  label: '3V3' },
+  v5:   { css: '--w-v5',   label: '5 V (VIN / fuente)' },
+  gnd:  { css: '--w-gnd',  label: 'GND' },
+  sda:  { css: '--w-sda',  label: 'SDA (I²C)' },
+  scl:  { css: '--w-scl',  label: 'SCL (I²C)' },
+  data: { css: '--w-data', label: 'Señal de sensor' },
+  ctl:  { css: '--w-ctl',  label: 'Control de relé' },
+};
+
+// ---------- Legend ----------
+const legend = document.getElementById('legend');
+for (const s of Object.values(SIGNALS)) {
+  const item = document.createElement('div');
+  item.className = 'legend-item';
+  item.innerHTML = `<span class="swatch" style="background:var(${s.css})"></span>${s.label}`;
+  legend.appendChild(item);
+}
+const conv = document.createElement('div');
+conv.className = 'legend-item';
+conv.innerHTML = `<svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true">
+  <path d="M 0 7 H 26 M 13 0 V 7" stroke="var(--ink-soft)" stroke-width="2" fill="none"/>
+  <circle cx="13" cy="7" r="3.5" fill="var(--ink-soft)"/></svg>
+  Punto = unión al bus · cruce sin punto = no conectado`;
+legend.appendChild(conv);
+
+// ---------- Variant specs ----------
+const VARIANTS = [
+  {
+    name: 'PPC Base', env: 'ppc-base',
+    desc: 'WiFi + MQTT + portal cautivo, sin lógica de aplicación. No lleva ningún periférico: solo el NodeMCU alimentado por USB. Es la base para probar red, vinculación y OTA.',
+    boardPins: [],
+    components: [],
+    rows: [['—', '—', 'Sin conexiones: solo el NodeMCU por USB']],
+  },
+  {
+    name: 'PPC Timer', env: 'ppc-timer',
+    desc: 'Control de 3 relés con alarmas programadas. Los relés van por el PCF8574; el RTC DS1307 comparte el bus I²C y mantiene la hora sin WiFi (con NTP como sincronismo cuando hay red).',
+    boardPins: ['3V3', 'VIN', 'GND', 'D1', 'D2'],
+    components: [
+      { id: 'pcf', name: 'PCF8574', sub: 'I²C 0x27 · A0–A2 en alto', col: 0, pins: [
+        { label: 'VCC', signal: 'v33', from: '3V3' },
+        { label: 'GND', signal: 'gnd', from: 'GND' },
+        { label: 'SDA', signal: 'sda', from: 'D2' },
+        { label: 'SCL', signal: 'scl', from: 'D1' },
+      ]},
+      { id: 'rtc', name: 'RTC DS1307', sub: 'I²C 0x68 · pila CR2032', col: 0, pins: [
+        { label: 'VCC', signal: 'v5',  from: 'VIN' },
+        { label: 'GND', signal: 'gnd', from: 'GND' },
+        { label: 'SDA', signal: 'sda', from: 'D2' },
+        { label: 'SCL', signal: 'scl', from: 'D1' },
+      ]},
+      { id: 'rly', name: 'Módulo relés ×3', sub: 'Activo por LOW', col: 1, pins: [
+        { label: 'VCC', signal: 'v5',  from: 'VIN' },
+        { label: 'GND', signal: 'gnd', from: 'GND' },
+        { label: 'IN1', signal: 'ctl', from: '@pcf.P0' },
+        { label: 'IN2', signal: 'ctl', from: '@pcf.P1' },
+        { label: 'IN3', signal: 'ctl', from: '@pcf.P2' },
+      ]},
+    ],
+    rows: [
+      ['D2 (GPIO4)', 'PCF8574 SDA · RTC SDA', 'Bus I²C compartido'],
+      ['D1 (GPIO5)', 'PCF8574 SCL · RTC SCL', 'Bus I²C compartido'],
+      ['3V3', 'PCF8574 VCC', 'Niveles I²C seguros para el ESP'],
+      ['VIN (5 V)', 'Relés VCC · RTC VCC', 'GND común con el NodeMCU'],
+      ['PCF P0 / P1 / P2', 'Relés IN1 / IN2 / IN3', 'Canales 1–3 del timer'],
+    ],
+    notes: ['El PCF8574 arranca con todas las salidas en alto: con relés activos por LOW, todo queda apagado desde el power-on — se acabó el relé que se disparaba solo en cada reset (D0/GPIO16).'],
+  },
+  {
+    name: 'PPC THM', env: 'ppc-thm',
+    desc: 'Termohigrómetro con DHT22: temperatura, humedad y VPD. El firmware hoy lee el DHT en D2.',
+    boardPins: ['3V3', 'GND', 'D2'],
+    components: [
+      { id: 'dht', name: 'DHT22', sub: 'Módulo de 3 pines', col: 0, pins: [
+        { label: 'VCC',  signal: 'v33',  from: '3V3' },
+        { label: 'GND',  signal: 'gnd',  from: 'GND' },
+        { label: 'DATA', signal: 'data', from: 'D2' },
+      ]},
+    ],
+    rows: [
+      ['D2 (GPIO4)', 'DHT22 DATA', 'Los módulos de 3 pines ya traen pull-up; el sensor suelto necesita 10 kΩ a 3V3'],
+      ['3V3', 'DHT22 VCC', ''],
+      ['GND', 'DHT22 GND', ''],
+    ],
+    warning: '<strong>Conflicto latente:</strong> el firmware inicializa el bus I²C del reloj (RTC) en D2/D1 en <em>todas</em> las variantes, y acá el DHT22 está justo en D2 (SDA). Si conectás un RTC o ves lecturas erráticas, conviene mover el DHT a D5 como ya hicimos en la variante Full (cambio de una línea en <span class="mono">main_thm.cpp</span>).',
+  },
+  {
+    name: 'PPC Temp', env: 'ppc-temp',
+    desc: 'Sonda de temperatura DS18B20 (1-Wire), pensada para sustrato o agua.',
+    boardPins: ['3V3', 'GND', 'D4'],
+    components: [
+      { id: 'ds', name: 'DS18B20', sub: '1-Wire · sonda estanca', col: 0, pins: [
+        { label: 'VDD', signal: 'v33',  from: '3V3' },
+        { label: 'GND', signal: 'gnd',  from: 'GND' },
+        { label: 'DQ',  signal: 'data', from: 'D4' },
+      ]},
+    ],
+    rows: [
+      ['D4 (GPIO2)', 'DS18B20 DQ', 'Resistencia de 4,7 kΩ entre DQ y 3V3 — obligatoria'],
+      ['3V3', 'DS18B20 VDD (rojo)', ''],
+      ['GND', 'DS18B20 GND (negro)', ''],
+    ],
+    notes: ['GPIO2 es pin de boot del ESP8266: tiene que estar en alto al arrancar. El pull-up de 4,7 kΩ del 1-Wire cumple justo ese rol — no lo omitas ni conectes nada que lo tire a GND en el arranque. Es también el pin del LED azul onboard: parpadea con el tráfico del bus, es normal.'],
+  },
+  {
+    name: 'PPC Full', env: 'ppc-full',
+    desc: 'Todo junto: 3 relés por PCF8574, RTC, DHT22 y DS18B20. Es la variante de la controladora completa.',
+    boardPins: ['3V3', 'VIN', 'GND', 'D1', 'D2', 'D4', 'D5'],
+    components: [
+      { id: 'pcf', name: 'PCF8574', sub: 'I²C 0x27 · A0–A2 en alto', col: 0, pins: [
+        { label: 'VCC', signal: 'v33', from: '3V3' },
+        { label: 'GND', signal: 'gnd', from: 'GND' },
+        { label: 'SDA', signal: 'sda', from: 'D2' },
+        { label: 'SCL', signal: 'scl', from: 'D1' },
+      ]},
+      { id: 'rtc', name: 'RTC DS1307', sub: 'I²C 0x68 · pila CR2032', col: 0, pins: [
+        { label: 'VCC', signal: 'v5',  from: 'VIN' },
+        { label: 'GND', signal: 'gnd', from: 'GND' },
+        { label: 'SDA', signal: 'sda', from: 'D2' },
+        { label: 'SCL', signal: 'scl', from: 'D1' },
+      ]},
+      { id: 'dht', name: 'DHT22', sub: 'Módulo de 3 pines', col: 0, pins: [
+        { label: 'VCC',  signal: 'v33',  from: '3V3' },
+        { label: 'GND',  signal: 'gnd',  from: 'GND' },
+        { label: 'DATA', signal: 'data', from: 'D5' },
+      ]},
+      { id: 'ds', name: 'DS18B20', sub: '1-Wire + 4,7 kΩ a 3V3', col: 0, pins: [
+        { label: 'VDD', signal: 'v33',  from: '3V3' },
+        { label: 'GND', signal: 'gnd',  from: 'GND' },
+        { label: 'DQ',  signal: 'data', from: 'D4' },
+      ]},
+      { id: 'rly', name: 'Módulo relés ×3', sub: 'Activo por LOW', col: 1, pins: [
+        { label: 'VCC', signal: 'v5',  from: 'VIN' },
+        { label: 'GND', signal: 'gnd', from: 'GND' },
+        { label: 'IN1', signal: 'ctl', from: '@pcf.P0' },
+        { label: 'IN2', signal: 'ctl', from: '@pcf.P1' },
+        { label: 'IN3', signal: 'ctl', from: '@pcf.P2' },
+      ]},
+    ],
+    rows: [
+      ['D2 / D1', 'SDA / SCL — PCF8574 y RTC', 'Bus I²C compartido (0x27 y 0x68)'],
+      ['D5 (GPIO14)', 'DHT22 DATA', 'Movido desde D2, que ahora es SDA'],
+      ['D4 (GPIO2)', 'DS18B20 DQ', 'Pull-up 4,7 kΩ a 3V3 obligatoria'],
+      ['3V3', 'PCF8574 · DHT22 · DS18B20', ''],
+      ['VIN (5 V)', 'Relés · RTC', 'GND común'],
+      ['PCF P0 / P1 / P2', 'Relés IN1 / IN2 / IN3', 'Canales 1–3 del timer'],
+    ],
+    warning: '<strong>Si venís de la versión anterior:</strong> el DHT22 se mueve de D2 a D5, y los relés dejan D0/D6/D7 para colgar del PCF8574.',
+  },
+  {
+    name: 'Board custom', env: 'ppc-board',
+    desc: 'La placa propia con el ESP8266-12E soldado directo: fuente AC→5V→3.3V a bordo (fusible + conversor + AMS1117), PCF8574, RTC DS1307 con pila, relé onboard con sensado de corriente ACS712 sobre la Salida de Luz, y conectores para DHT (J7), I²C (J8), botones, pantalla, programación (J2) y salidas (J11). Funcionalmente es un Full sin DS18B20. Acá no se cablea nada del bus — el diagrama muestra qué GPIO ocupa cada bloque de la placa.',
+    boardName: 'ESP8266-12E', boardFoot: 'AC→5V→3V3',
+    boardPins: ['3V3', '5V', 'GND', 'GPIO5', 'GPIO4', 'GPIO2', 'ADC'],
+    components: [
+      { id: 'pcf', name: 'PCF8574TS', sub: 'I²C 0x20 en placa · 0x27 en banco', col: 0, pins: [
+        { label: 'VCC', signal: 'v33', from: '3V3' },
+        { label: 'GND', signal: 'gnd', from: 'GND' },
+        { label: 'SDA', signal: 'sda', from: 'GPIO4' },
+        { label: 'SCL', signal: 'scl', from: 'GPIO5' },
+      ]},
+      { id: 'rtc', name: 'RTC DS1307Z+', sub: 'I²C 0x68 · cristal Y1 · pila BT1', col: 0, pins: [
+        { label: 'VCC', signal: 'v33', from: '3V3' },
+        { label: 'GND', signal: 'gnd', from: 'GND' },
+        { label: 'SDA', signal: 'sda', from: 'GPIO4' },
+        { label: 'SCL', signal: 'scl', from: 'GPIO5' },
+      ]},
+      { id: 'dht', name: 'DHT22 (J7)', sub: 'EnchufeSensDh — solo uno', col: 0, pins: [
+        { label: 'VCC',  signal: 'v33',  from: '3V3' },
+        { label: 'GND',  signal: 'gnd',  from: 'GND' },
+        { label: 'DATA', signal: 'data', from: 'GPIO2' },
+      ]},
+      { id: 'acs', name: 'ACS712-30A', sub: 'VIOUT → divisor 40K/10K → ADC', col: 0, pins: [
+        { label: 'VCC',   signal: 'v5',   from: '5V' },
+        { label: 'GND',   signal: 'gnd',  from: 'GND' },
+        { label: 'VIOUT', signal: 'data', from: 'ADC' },
+      ]},
+      { id: 'rly', name: 'Relé K1 → Salida Luz', sub: 'Q2 2N7002 · flyback D1 · J3', col: 1, pins: [
+        { label: '5V',  signal: 'v5',  from: '5V' },
+        { label: 'GND', signal: 'gnd', from: 'GND' },
+        { label: 'IN',  signal: 'ctl', from: '@pcf.P0' },
+      ]},
+      { id: 'j11', name: 'Header J11', sub: 'Salidas P1–P7 + 5V', col: 1, pins: [
+        { label: 'P1', signal: 'ctl', from: '@pcf.P1' },
+        { label: 'P2', signal: 'ctl', from: '@pcf.P2' },
+      ]},
+    ],
+    rows: [
+      ['GPIO4 / GPIO5', 'SDA / SCL — PCF8574, DS1307 y header J8', 'Mismo mapeo que D2/D1 del NodeMCU'],
+      ['GPIO2', 'DHT22 (J7 EnchufeSensDh)', 'Pin de boot — necesita el pull-up del módulo; ver nota'],
+      ['ADC', 'ACS712 VIOUT vía divisor 40K/10K', 'O el LDR — nunca los dos a la vez'],
+      ['PCF P0', 'Q2 → relé K1 → Salida Luz (J3)', 'Ver advertencia del driver'],
+      ['PCF P1–P7', 'Header J11', 'Para módulos de relé externos'],
+      ['3V3', 'PCF8574 · DS1307 · DHT22', 'AMS1117-3.3 onboard'],
+      ['5V', 'ACS712 · bobina de K1', 'Conversor AC/DC onboard'],
+    ],
+    notes: [
+      'GPIO2 para el DHT funciona porque la línea queda en alto por el pull-up (requisito de boot), pero si el sensor o el cable la tiran a GND durante un reset, el ESP no arranca. En una próxima revisión, GPIO14 es la opción limpia.',
+      'El divisor 40K/10K deja el fondo de escala del ACS712 (5 V) justo en el 1 V del ADC crudo del ESP-12E — bien calculado.',
+      'DS18B20: hoy la placa no lo contempla. Sugerencia para la próxima revisión: un conector de 3 pines en GPIO14 con footprint para el pull-up de 4,7 kΩ (es el pin que el firmware full ya usa por defecto).',
+    ],
+    warning: [
+      '<strong>Driver del relé onboard:</strong> Q2 (canal N) se activa con P0 en ALTO, pero el PCF8574 solo maneja bien el estado BAJO — el alto es una fuente débil (~100 µA) que contra la R1 de 10 kΩ a GND deja el gate en ~1 V, al borde del umbral del 2N7002: puede no encender. Y además el chip arranca con P0 en alto → el relé queda pegado en cada power-on hasta que el firmware lo baja. Recomendación: invertir la etapa a activo por LOW (como los módulos comerciales: PNP u optoacoplador con el cátodo a P0), que es también el default del firmware.',
+      '<strong>Dirección I²C:</strong> en la placa A0–A2 van a GND → <span class="mono">0x20</span>, pero el firmware está en <span class="mono">0x27</span> (el módulo del banco de pruebas). Antes de fabricar: o se cambia el strap a VDD, o se ajusta <span class="mono">PCF8574_ADDR</span>.',
+      '<strong>DS1307 a 3.3 V está fuera de especificación</strong> (el datasheet pide 4.5–5.5 V): puede funcionar, pero marginal. Opciones: alimentarlo de 5 V (el bus queda seguro igual porque los pull-ups van a 3.3 V y su VIH es 2.2 V), o pasar a un DS3231 (2.3–5.5 V, más preciso, y el firmware es compatible cambiando una línea).',
+    ],
+  },
+];
+
+// ---------- SVG renderer ----------
+const PIN_PITCH = 30, COMP_HEAD = 30, COMP_PIN_PITCH = 26, COMP_GAP = 24;
+const BOARD_X = 14, BOARD_W = 148, COL0_X = 430, COL0_W = 200, COL1_X = 730, COL1_W = 180;
+
+function el(tag, attrs, text) {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+function renderDiagram(spec) {
+  if (!spec.components.length) return null;
+
+  // Auto-add right-side pins (P0..) on source comps for @comp.PIN references
+  const rightPins = {};   // compId -> [{label, signal}]
+  for (const c of spec.components) for (const p of c.pins) {
+    if (p.from.startsWith('@')) {
+      const [srcId, srcPin] = p.from.slice(1).split('.');
+      (rightPins[srcId] = rightPins[srcId] || []).findIndex(x => x.label === srcPin) < 0 &&
+        rightPins[srcId].push({ label: srcPin, signal: p.signal });
+    }
+  }
+
+  // Layout components per column — top corridor (y < 44) stays free so wires
+  // to the far column can route OVER the boxes instead of through them
+  const colY = { 0: 44, 1: 44 };
+  for (const c of spec.components) {
+    const nLeft = c.pins.filter(p => !p.from.startsWith('@') || true).length;
+    const nRows = Math.max(c.pins.length, (rightPins[c.id] || []).length);
+    c.x = c.col === 1 ? COL1_X : COL0_X;
+    c.w = c.col === 1 ? COL1_W : COL0_W;
+    c.y = colY[c.col];
+    c.h = COMP_HEAD + 12 + nRows * COMP_PIN_PITCH;
+    colY[c.col] += c.h + COMP_GAP;
+  }
+
+  // Board geometry
+  const boardH = Math.max(90, spec.boardPins.length * PIN_PITCH + 56);
+  const height = Math.max(boardH + 32, colY[0], colY[1]) + 8;
+  const width = spec.components.some(c => c.col === 1) ? 930 : 660;
+
+  const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img',
+    'aria-label': `Diagrama de cableado ${spec.name}` });
+
+  // Board
+  const boardY = 16;
+  svg.appendChild(el('rect', { x: BOARD_X, y: boardY, width: BOARD_W, height: boardH,
+    rx: 8, fill: 'var(--board-fill)', stroke: 'var(--board-edge)', 'stroke-width': 2 }));
+  svg.appendChild(el('text', { x: BOARD_X + BOARD_W / 2, y: boardY + 24, 'text-anchor': 'middle',
+    fill: 'var(--board-ink)', 'font-size': 13, 'font-weight': 600,
+    'font-family': 'ui-monospace, Menlo, monospace' }, spec.boardName || 'NodeMCU v2'));
+  svg.appendChild(el('rect', { x: BOARD_X + BOARD_W / 2 - 17, y: boardY + boardH - 16, width: 34, height: 10,
+    rx: 2, fill: 'var(--board-edge)' }));
+  svg.appendChild(el('text', { x: BOARD_X + BOARD_W / 2, y: boardY + boardH - 22, 'text-anchor': 'middle',
+    fill: 'var(--board-ink)', 'font-size': 9, opacity: .8,
+    'font-family': 'ui-monospace, Menlo, monospace' }, spec.boardFoot || 'USB 5V'));
+
+  const boardPinPos = {};
+  spec.boardPins.forEach((pin, i) => {
+    const y = boardY + 44 + i * PIN_PITCH;
+    boardPinPos[pin] = y;
+    svg.appendChild(el('rect', { x: BOARD_X + BOARD_W - 46, y: y - 10, width: 46, height: 20,
+      rx: 3, fill: 'var(--pin-fill)', stroke: 'var(--comp-edge)' }));
+    svg.appendChild(el('text', { x: BOARD_X + BOARD_W - 23, y: y + 4, 'text-anchor': 'middle',
+      fill: 'var(--ink)', 'font-size': 11, 'font-weight': 600,
+      'font-family': 'ui-monospace, Menlo, monospace' }, pin));
+  });
+
+  // Components + pin positions
+  const compPinPos = {}; // 'id.PIN' -> {x, y} (left side); 'id.PIN.R' for right side
+  for (const c of spec.components) {
+    svg.appendChild(el('rect', { x: c.x, y: c.y, width: c.w, height: c.h, rx: 7,
+      fill: 'var(--comp-fill)', stroke: 'var(--comp-edge)', 'stroke-width': 1.5 }));
+    svg.appendChild(el('text', { x: c.x + c.w / 2, y: c.y + 20, 'text-anchor': 'middle',
+      fill: 'var(--ink)', 'font-size': 13, 'font-weight': 700 }, c.name));
+    svg.appendChild(el('text', { x: c.x + c.w / 2, y: c.y + 36, 'text-anchor': 'middle',
+      fill: 'var(--ink-soft)', 'font-size': 10.5 }, c.sub));
+
+    c.pins.forEach((p, i) => {
+      const y = c.y + COMP_HEAD + 22 + i * COMP_PIN_PITCH;
+      compPinPos[`${c.id}.${p.label}`] = { x: c.x, y };
+      svg.appendChild(el('circle', { cx: c.x, cy: y, r: 4, fill: `var(${SIGNALS[p.signal].css})` }));
+      svg.appendChild(el('text', { x: c.x + 10, y: y + 4, fill: 'var(--ink)', 'font-size': 11,
+        'font-weight': 600, 'font-family': 'ui-monospace, Menlo, monospace' }, p.label));
+    });
+    (rightPins[c.id] || []).forEach((p, i) => {
+      const y = c.y + COMP_HEAD + 22 + i * COMP_PIN_PITCH;
+      compPinPos[`${c.id}.${p.label}.R`] = { x: c.x + c.w, y };
+      svg.appendChild(el('circle', { cx: c.x + c.w, cy: y, r: 4, fill: `var(${SIGNALS[p.signal].css})` }));
+      svg.appendChild(el('text', { x: c.x + c.w - 10, y: y + 4, 'text-anchor': 'end',
+        fill: 'var(--ink)', 'font-size': 11, 'font-weight': 600,
+        'font-family': 'ui-monospace, Menlo, monospace' }, p.label));
+    });
+  }
+
+  // Wires — bus rails for shared signals, individual lanes for point-to-point.
+  // Schematic convention: a dot marks a junction; a crossing without dot is not connected.
+  const RAIL_ORDER = ['v33', 'gnd', 'v5', 'sda', 'scl'];
+  const CH_X = BOARD_X + BOARD_W + 36;
+  const RAIL_GAP = 24, LANE_GAP = 20;
+
+  const wires = el('g', { fill: 'none', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+  const dots = el('g');
+  const dot = (x, y, sig) =>
+    dots.appendChild(el('circle', { cx: x, cy: y, r: 3.5, fill: `var(${SIGNALS[sig].css})` }));
+
+  // Collect board→component connections (remember which column the target is in)
+  const conns = [];
+  for (const c of spec.components) for (const p of c.pins) {
+    if (p.from.startsWith('@')) continue;
+    const srcY = boardPinPos[p.from];
+    const dst = compPinPos[`${c.id}.${p.label}`];
+    if (srcY == null || !dst) continue;
+    conns.push({ signal: p.signal, srcY, dst, col: c.col || 0 });
+  }
+
+  // One vertical rail per shared signal, in fixed lane order.
+  // Taps into the near column leave the rail horizontally; taps into the far
+  // column climb the rail, cross the top corridor and drop outside the boxes.
+  const railSignals = RAIL_ORDER.filter(s => conns.some(k => k.signal === s));
+  // Far-column feeds: the signal landing on the HIGHER pin gets the upper
+  // corridor and the outer drop lane, so the routes nest instead of crossing
+  const farSignals = railSignals
+    .filter(s => conns.some(k => k.signal === s && k.col === 1))
+    .sort((a, b) =>
+      Math.min(...conns.filter(k => k.signal === a && k.col === 1).map(k => k.dst.y)) -
+      Math.min(...conns.filter(k => k.signal === b && k.col === 1).map(k => k.dst.y)));
+  railSignals.forEach((sig, i) => {
+    const laneX = CH_X + i * RAIL_GAP;
+    const group = conns.filter(k => k.signal === sig);
+    const color = `var(${SIGNALS[sig].css})`;
+    const corrIdx = farSignals.indexOf(sig);
+    const corridorY = 10 + corrIdx * 14;
+
+    const ys = [group[0].srcY, ...group.filter(k => k.col === 0).map(k => k.dst.y)];
+    if (corrIdx >= 0) ys.push(corridorY);
+    const yMin = Math.min(...ys), yMax = Math.max(...ys);
+
+    wires.appendChild(el('path', { stroke: color, d: `M ${laneX} ${yMin} V ${yMax}` }));
+    wires.appendChild(el('path', { stroke: color, d: `M ${BOARD_X + BOARD_W} ${group[0].srcY} H ${laneX}` }));
+    if (group.length > 1 && group[0].srcY > yMin && group[0].srcY < yMax) dot(laneX, group[0].srcY, sig);
+    for (const k of group) {
+      if (k.col === 1) {
+        // Over-the-top route: rail → corridor → drop lane left of the far column → pin
+        const dropX = COL1_X - 20 - corrIdx * 14;
+        wires.appendChild(el('path', { stroke: color,
+          d: `M ${laneX} ${corridorY} H ${dropX} V ${k.dst.y} H ${k.dst.x}` }));
+      } else {
+        wires.appendChild(el('path', { stroke: color, d: `M ${laneX} ${k.dst.y} H ${k.dst.x}` }));
+        if (group.length > 1 && k.dst.y > yMin && k.dst.y < yMax) dot(laneX, k.dst.y, sig);
+      }
+    }
+  });
+
+  // Point-to-point wires (sensor signals): own lanes after the rails, ordered
+  // top-to-bottom so parallel runs never swap order (no crossings between them)
+  const p2p = conns.filter(k => !RAIL_ORDER.includes(k.signal)).sort((a, b) => a.srcY - b.srcY);
+  p2p.forEach((k, i) => {
+    const laneX = CH_X + railSignals.length * RAIL_GAP + i * LANE_GAP;
+    wires.appendChild(el('path', { stroke: `var(${SIGNALS[k.signal].css})`,
+      d: `M ${BOARD_X + BOARD_W} ${k.srcY} H ${laneX} V ${k.dst.y} H ${k.dst.x}` }));
+  });
+
+  // Component→component wires (PCF → relays), order-preserving lanes
+  const c2c = [];
+  for (const c of spec.components) for (const p of c.pins) {
+    if (!p.from.startsWith('@')) continue;
+    const src = compPinPos[`${p.from.slice(1)}.R`];
+    const dst = compPinPos[`${c.id}.${p.label}`];
+    if (src && dst) c2c.push({ signal: p.signal, src, dst });
+  }
+  // Wires run downward in matching order, so the topmost one takes the OUTER
+  // lane: every horizontal then passes above or below its neighbours' verticals
+  c2c.sort((a, b) => a.src.y - b.src.y).forEach((k, i, all) => {
+    const laneX = COL0_X + COL0_W + 28 + (all.length - 1 - i) * 14;
+    wires.appendChild(el('path', { stroke: `var(${SIGNALS[k.signal].css})`,
+      d: `M ${k.src.x} ${k.src.y} H ${laneX} V ${k.dst.y} H ${k.dst.x}` }));
+  });
+
+  svg.appendChild(wires);
+  svg.appendChild(dots);
+  return svg;
+}
+
+// ---------- Build page ----------
+const container = document.getElementById('variants');
+for (const v of VARIANTS) {
+  const s = document.createElement('section');
+  s.className = 'variant';
+
+  let html = `
+    <div class="variant-head">
+      <h2>${v.name}</h2>
+      <span class="env-chip">env: ${v.env}</span>
+    </div>
+    <p class="variant-desc">${v.desc}</p>`;
+  s.innerHTML = html;
+
+  const svg = renderDiagram(v);
+  if (svg) {
+    const wrap = document.createElement('div');
+    wrap.className = 'diagram-wrap';
+    wrap.appendChild(svg);
+    s.appendChild(wrap);
+  }
+
+  const tw = document.createElement('div');
+  tw.className = 'table-wrap';
+  tw.innerHTML = `<table>
+    <thead><tr><th>NodeMCU / origen</th><th>Destino</th><th>Notas</th></tr></thead>
+    <tbody>${v.rows.map(r =>
+      `<tr><td class="pin">${r[0]}</td><td>${r[1]}</td><td style="color:var(--ink-soft)">${r[2]}</td></tr>`
+    ).join('')}</tbody></table>`;
+  s.appendChild(tw);
+
+  for (const n of (v.notes || [])) {
+    const p = document.createElement('p');
+    p.className = 'note';
+    p.textContent = n;
+    s.appendChild(p);
+  }
+  for (const w of [].concat(v.warning || [])) {
+    const p = document.createElement('p');
+    p.className = 'warning';
+    p.innerHTML = w;
+    s.appendChild(p);
+  }
+  container.appendChild(s);
+}
+</script>
+
+</body>
+</html>

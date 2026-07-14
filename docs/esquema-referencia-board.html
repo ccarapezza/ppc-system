@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Esquema de referencia — Board custom PPC</title>
+</head>
+<body>
+<style>
+  :root {
+    --bg: #f5f7f3; --panel: #ffffff; --panel-edge: #dde4dc;
+    --ink: #1c2420; --ink-soft: #55635b;
+    --accent: #1f7a54; --accent-soft: #e2f0e8;
+    --warn: #a05e12; --warn-bg: #faf1e2; --warn-edge: #e3c795;
+    --chip-bg: #223029; --chip-ink: #cfe6d6;
+    --sch: #2c6b4e;        /* cables */
+    --sch-sym: #1c2420;    /* cuerpos de componentes */
+    --sch-ref: #8a6d2f;    /* referencias (R1, C2...) */
+    --sch-net: #3670b5;    /* etiquetas de net */
+    --sch-pwr: #c2483c;    /* flags de alimentación */
+    --ic-fill: #fbfcf9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101614; --panel: #17201b; --panel-edge: #263129;
+      --ink: #e5ede7; --ink-soft: #94a49a;
+      --accent: #4cc38a; --accent-soft: #1c2f25;
+      --warn: #e2a94e; --warn-bg: #2a2115; --warn-edge: #57431f;
+      --chip-bg: #0d1411; --chip-ink: #9fd8b4;
+      --sch: #6fcf9a; --sch-sym: #d9e5dc; --sch-ref: #d9b96a;
+      --sch-net: #6ba3e0; --sch-pwr: #e06a5c;
+      --ic-fill: #1b2620;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #101614; --panel: #17201b; --panel-edge: #263129;
+    --ink: #e5ede7; --ink-soft: #94a49a;
+    --accent: #4cc38a; --accent-soft: #1c2f25;
+    --warn: #e2a94e; --warn-bg: #2a2115; --warn-edge: #57431f;
+    --chip-bg: #0d1411; --chip-ink: #9fd8b4;
+    --sch: #6fcf9a; --sch-sym: #d9e5dc; --sch-ref: #d9b96a;
+    --sch-net: #6ba3e0; --sch-pwr: #e06a5c;
+    --ic-fill: #1b2620;
+  }
+  :root[data-theme="light"] {
+    --bg: #f5f7f3; --panel: #ffffff; --panel-edge: #dde4dc;
+    --ink: #1c2420; --ink-soft: #55635b;
+    --accent: #1f7a54; --accent-soft: #e2f0e8;
+    --warn: #a05e12; --warn-bg: #faf1e2; --warn-edge: #e3c795;
+    --chip-bg: #223029; --chip-ink: #cfe6d6;
+    --sch: #2c6b4e; --sch-sym: #1c2420; --sch-ref: #8a6d2f;
+    --sch-net: #3670b5; --sch-pwr: #c2483c;
+    --ic-fill: #fbfcf9;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 system-ui, "Segoe UI", Roboto, sans-serif; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  main { max-width: 1000px; margin: 0 auto; padding: 40px 20px 80px; }
+  .eyebrow { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; text-wrap: balance; }
+  .lede { color: var(--ink-soft); max-width: 64ch; margin: 0 0 34px; }
+  section.hoja { background: var(--panel); border: 1px solid var(--panel-edge);
+    border-radius: 10px; padding: 24px 26px 20px; margin-bottom: 28px; }
+  .hoja-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; }
+  .hoja-num { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
+    background: var(--chip-bg); color: var(--chip-ink); border-radius: 5px; padding: 3px 9px; }
+  .hoja-head h2 { font-size: 20px; margin: 0; }
+  .hoja-desc { color: var(--ink-soft); font-size: 14.5px; margin: 0 0 14px; max-width: 72ch; }
+  .sch-wrap { overflow-x: auto; }
+  .sch-wrap svg { display: block; min-width: 700px; width: 100%; height: auto; }
+  .note { font-size: 14px; color: var(--ink-soft); margin: 12px 0 0;
+    padding-left: 14px; border-left: 3px solid var(--accent); }
+  .warning { font-size: 14px; margin: 12px 0 0; padding: 10px 14px;
+    background: var(--warn-bg); border: 1px solid var(--warn-edge);
+    border-radius: 7px; color: var(--warn); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--panel-edge);
+    vertical-align: top; }
+  th { font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--ink-soft); font-weight: 600; }
+  .table-wrap { overflow-x: auto; }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em;
+    background: var(--accent-soft); color: var(--accent); padding: 1px 6px; border-radius: 4px; }
+  h2.cmp { font-size: 20px; margin: 40px 0 14px; }
+</style>
+
+<main>
+  <p class="eyebrow">PPC System · Hardware</p>
+  <h1>Esquema de referencia del board custom</h1>
+  <p class="lede">
+    Versión de referencia del circuito, hoja por hoja, para comparar contra
+    <span class="mono">docs/scheme_custom_board.jpeg</span>. Incorpora las correcciones
+    discutidas: driver del relé activo por LOW (boot-safe con el PCF8574), strapping
+    completo del ESP-12E, pull-ups explícitos del bus I²C, dirección <span class="mono">0x27</span>
+    y RTC alimentado correctamente. Al final, la tabla de diferencias contra tu esquema actual.
+  </p>
+  <div id="hojas"></div>
+
+  <h2 class="cmp">Diferencias contra tu esquema actual</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>#</th><th>Tema</th><th>Tu esquema</th><th>Esta referencia</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><strong>Driver del relé K1</strong></td>
+        <td>2N7002 activo por ALTO con pull-down de 10 kΩ — el alto débil del PCF (~100 µA) deja el gate en ~1 V y el relé queda pegado en el power-on</td>
+        <td>Etapa inversora BC557 (activo por LOW): el PCF solo hunde corriente, y el estado alto de power-on = relé apagado</td></tr>
+      <tr><td>2</td><td><strong>Dirección del PCF8574</strong></td>
+        <td>A0–A2 a GND = <span class="mono">0x20</span></td>
+        <td>A0–A2 a 3V3 = <span class="mono">0x27</span>, coincide con el firmware y con el módulo del banco</td></tr>
+      <tr><td>3</td><td><strong>RTC</strong></td>
+        <td>DS1307 a 3.3 V (fuera de spec, 4.5–5.5 V)</td>
+        <td>DS1307 a 5 V con pull-ups del bus a 3V3 (su VIH de 2.2 V lo permite) — o DS3231 si preferís 3V3 y precisión</td></tr>
+      <tr><td>4</td><td><strong>Pull-ups I²C</strong></td>
+        <td>No se ven explícitos en el esquema</td>
+        <td>4.7 kΩ a 3V3 en SDA y SCL, una sola vez en el bus</td></tr>
+      <tr><td>5</td><td><strong>LEDs de estado</strong></td>
+        <td>En P del PCF (polaridad no clara en la imagen)</td>
+        <td>Activo por LOW: 3V3 → R 330 → LED → P6/P7, el PCF hunde los ~8 mA</td></tr>
+      <tr><td>6</td><td><strong>IO9 / IO10</strong></td>
+        <td>Ruteados a conector</td>
+        <td>Sin usar: son los pines de la flash interna del ESP-12E (SD_D2/SD_D3); usarlos cuelga el módulo salvo flash en modo DOUT</td></tr>
+      <tr><td>7</td><td><strong>DS18B20</strong></td>
+        <td>No contemplado</td>
+        <td>Dos puertos de sensor universales (hoja 6): el mismo PCB se ensambla con DHT, DS18B20 o ambos, poblando resistencias de 0 Ω</td></tr>
+      <tr><td>8</td><td><strong>Pantalla</strong></td>
+        <td>Conector con IO12–IO16 (¿SPI?)</td>
+        <td>Sugerencia: OLED I²C (SSD1306) sobre el mismo bus — libera IO12/13/14 para botones y 1-Wire, y elimina el “solo sin pantalla” de LEDs y sensores</td></tr>
+    </tbody>
+  </table>
+  </div>
+</main>
+
+<script>
+// ───────────────────────── Librería de símbolos esquemáticos ─────────────────────────
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, text) {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text != null) n.textContent = text;
+  return n;
+}
+const MONO = 'ui-monospace, Menlo, Consolas, monospace';
+
+function makeSvg(w, h, label) {
+  return el('svg', { viewBox: `0 0 ${w} ${h}`, role: 'img', 'aria-label': label });
+}
+function wire(svg, pts) {
+  svg.appendChild(el('path', { d: 'M ' + pts.map(p => p.join(' ')).join(' L '),
+    fill: 'none', stroke: 'var(--sch)', 'stroke-width': 1.8, 'stroke-linejoin': 'round' }));
+}
+function dot(svg, x, y) {
+  svg.appendChild(el('circle', { cx: x, cy: y, r: 3.2, fill: 'var(--sch)' }));
+}
+function txt(svg, x, y, s, opts = {}) {
+  svg.appendChild(el('text', { x, y, fill: opts.fill || 'var(--ink-soft)',
+    'font-size': opts.size || 10.5, 'font-family': opts.sans ? 'inherit' : MONO,
+    'text-anchor': opts.anchor || 'start', 'font-weight': opts.w || 400 }, s));
+}
+function ref(svg, x, y, s, anchor) { txt(svg, x, y, s, { fill: 'var(--sch-ref)', anchor: anchor || 'start' }); }
+function net(svg, x, y, s, anchor) {
+  txt(svg, x, y + 3.5, s, { fill: 'var(--sch-net)', anchor: anchor || 'start', w: 700, size: 11 });
+}
+function gnd(svg, x, y) {
+  wire(svg, [[x, y], [x, y + 8]]);
+  for (let i = 0; i < 3; i++)
+    svg.appendChild(el('path', { d: `M ${x - 9 + i * 3} ${y + 8 + i * 4} H ${x + 9 - i * 3}`,
+      stroke: 'var(--sch-sym)', 'stroke-width': 1.8 }));
+}
+function pflag(svg, x, y, label) { // riser hacia arriba + etiqueta
+  wire(svg, [[x, y], [x, y - 12]]);
+  svg.appendChild(el('path', { d: `M ${x - 5} ${y - 12} H ${x + 5}`,
+    stroke: 'var(--sch-pwr)', 'stroke-width': 2 }));
+  txt(svg, x, y - 17, label, { fill: 'var(--sch-pwr)', anchor: 'middle', w: 700, size: 10.5 });
+}
+function resV(svg, x, y1, y2, r, v) { // vertical entre y1..y2 (total), cuerpo centrado
+  const m = (y1 + y2) / 2, h = 24;
+  wire(svg, [[x, y1], [x, m - h / 2]]); wire(svg, [[x, m + h / 2], [x, y2]]);
+  svg.appendChild(el('rect', { x: x - 5.5, y: m - h / 2, width: 11, height: h,
+    fill: 'var(--ic-fill)', stroke: 'var(--sch-sym)', 'stroke-width': 1.6 }));
+  ref(svg, x + 9, m - 2, r); txt(svg, x + 9, m + 9, v);
+}
+function resH(svg, x1, x2, y, r, v) {
+  const m = (x1 + x2) / 2, w = 24;
+  wire(svg, [[x1, y], [m - w / 2, y]]); wire(svg, [[m + w / 2, y], [x2, y]]);
+  svg.appendChild(el('rect', { x: m - w / 2, y: y - 5.5, width: w, height: 11,
+    fill: 'var(--ic-fill)', stroke: 'var(--sch-sym)', 'stroke-width': 1.6 }));
+  ref(svg, m, y - 9, r, 'middle'); txt(svg, m, y + 17, v, { anchor: 'middle' });
+}
+function capV(svg, x, y1, y2, r, v, pol) {
+  const m = (y1 + y2) / 2;
+  wire(svg, [[x, y1], [x, m - 4]]); wire(svg, [[x, m + 4], [x, y2]]);
+  svg.appendChild(el('path', { d: `M ${x - 9} ${m - 4} H ${x + 9}`, stroke: 'var(--sch-sym)', 'stroke-width': 2 }));
+  svg.appendChild(el('path', { d: `M ${x - 9} ${m + 4} H ${x + 9}`, stroke: 'var(--sch-sym)', 'stroke-width': pol ? 3.4 : 2 }));
+  if (pol) txt(svg, x - 18, m - 6, '+', { w: 700 });
+  ref(svg, x + 13, m - 2, r); txt(svg, x + 13, m + 9, v);
+}
+function diodeV(svg, x, y1, y2, r, v, opts = {}) { // conduce hacia abajo salvo opts.up
+  const m = (y1 + y2) / 2, s = 7;
+  wire(svg, [[x, y1], [x, m - s]]); wire(svg, [[x, m + s], [x, y2]]);
+  const tri = opts.up ? `M ${x - s} ${m + s} L ${x + s} ${m + s} L ${x} ${m - s} Z`
+                      : `M ${x - s} ${m - s} L ${x + s} ${m - s} L ${x} ${m + s} Z`;
+  svg.appendChild(el('path', { d: tri, fill: 'var(--ic-fill)', stroke: 'var(--sch-sym)', 'stroke-width': 1.6 }));
+  const by = opts.up ? m - s : m + s;
+  svg.appendChild(el('path', { d: `M ${x - s} ${by} H ${x + s}`, stroke: 'var(--sch-sym)', 'stroke-width': 2 }));
+  ref(svg, x + 11, m - 2, r); if (v) txt(svg, x + 11, m + 9, v);
+}
+function ledH(svg, x1, x2, y, r) { // ánodo izquierda
+  const m = (x1 + x2) / 2, s = 7;
+  wire(svg, [[x1, y], [m - s, y]]); wire(svg, [[m + s, y], [x2, y]]);
+  svg.appendChild(el('path', { d: `M ${m - s} ${y - s} L ${m - s} ${y + s} L ${m + s} ${y} Z`,
+    fill: 'var(--ic-fill)', stroke: 'var(--sch-sym)', 'stroke-width': 1.6 }));
+  svg.appendChild(el('path', { d: `M ${m + s} ${y - s} V ${y + s}`, stroke: 'var(--sch-sym)', 'stroke-width': 2 }));
+  svg.appendChild(el('path', { d: `M ${m - 2} ${y - 9} l 5 -6 m -1 6 l 5 -6`,
+    stroke: 'var(--sch-sym)', 'stroke-width': 1.4, fill: 'none' }));
+  ref(svg, m, y + 20, r, 'middle');
+}
+function fuseH(svg, x1, x2, y, r) {
+  const m = (x1 + x2) / 2, w = 22;
+  wire(svg, [[x1, y], [x2, y]]);
+  svg.appendChild(el('rect', { x: m - w / 2, y: y - 5, width: w, height: 10, rx: 4,
+    fill: 'var(--ic-fill)', stroke: 'var(--sch-sym)', 'stroke-width': 1.6 }));
+  ref(svg, m, y - 10, r, 'middle');
+}
+function btnH(svg, x, y, r) { // botón a la derecha de x, 26 de largo
+  wire(svg, [[x, y], [x + 6, y]]); wire(svg, [[x + 20, y], [x + 26, y]]);
+  dot(svg, x + 6, y); dot(svg, x + 20, y);
+  svg.appendChild(el('path', { d: `M ${x + 3} ${y - 7} H ${x + 23}`, stroke: 'var(--sch-sym)', 'stroke-width': 2 }));
+  ref(svg, x + 13, y - 12, r, 'middle');
+}
+function pnp(svg, cx, cy, r) { // base izq, emisor arriba, colector abajo
+  svg.appendChild(el('circle', { cx, cy, r: 14, fill: 'var(--ic-fill)', stroke: 'var(--sch-sym)', 'stroke-width': 1.6 }));
+  svg.appendChild(el('path', { d: `M ${cx - 6} ${cy - 9} V ${cy + 9}`, stroke: 'var(--sch-sym)', 'stroke-width': 2.4 }));
+  svg.appendChild(el('path', { d: `M ${cx - 6} ${cy - 4} L ${cx + 6} ${cy - 11} M ${cx - 6} ${cy + 4} L ${cx + 6} ${cy + 11}`,
+    stroke: 'var(--sch-sym)', 'stroke-width': 1.8, fill: 'none' }));
+  // flecha de emisor (hacia la base = PNP), emisor arriba
+  svg.appendChild(el('path', { d: `M ${cx + 1} ${cy - 8} l 2 5 l -6 -1 z`, fill: 'var(--sch-sym)' }));
+  wire(svg, [[cx - 14, cy], [cx - 6, cy]]);              // base
+  wire(svg, [[cx + 6, cy - 11], [cx + 6, cy - 14]]);     // emisor sube
+  wire(svg, [[cx + 6, cy + 11], [cx + 6, cy + 14]]);     // colector baja
+  ref(svg, cx + 18, cy + 3, r);
+}
+function nmos(svg, cx, cy, r) { // gate izq, drain arriba, source abajo
+  svg.appendChild(el('circle', { cx, cy, r: 14, fill: 'var(--ic-fill)', stroke: 'var(--sch-sym)', 'stroke-width': 1.6 }));
+  svg.appendChild(el('path', { d: `M ${cx - 7} ${cy - 8} V ${cy + 8}`, stroke: 'var(--sch-sym)', 'stroke-width': 2 }));
+  svg.appendChild(el('path', { d: `M ${cx - 3} ${cy - 8} V ${cy + 8}`, stroke: 'var(--sch-sym)', 'stroke-width': 2.4 }));
+  svg.appendChild(el('path', { d: `M ${cx - 3} ${cy - 6} H ${cx + 6} M ${cx - 3} ${cy + 6} H ${cx + 6}`,
+    stroke: 'var(--sch-sym)', 'stroke-width': 1.8 }));
+  wire(svg, [[cx - 14, cy], [cx - 7, cy]]);
+  wire(svg, [[cx + 6, cy - 6], [cx + 6, cy - 14]]);
+  wire(svg, [[cx + 6, cy + 6], [cx + 6, cy + 14]]);
+  ref(svg, cx + 18, cy + 3, r);
+}
+function xtalH(svg, x1, x2, y, r) {
+  const m = (x1 + x2) / 2;
+  wire(svg, [[x1, y], [m - 8, y]]); wire(svg, [[m + 8, y], [x2, y]]);
+  svg.appendChild(el('path', { d: `M ${m - 8} ${y - 8} V ${y + 8} M ${m + 8} ${y - 8} V ${y + 8}`,
+    stroke: 'var(--sch-sym)', 'stroke-width': 2 }));
+  svg.appendChild(el('rect', { x: m - 5, y: y - 8, width: 10, height: 16,
+    fill: 'var(--ic-fill)', stroke: 'var(--sch-sym)', 'stroke-width': 1.6 }));
+  ref(svg, m, y - 13, r, 'middle');
+}
+function battV(svg, x, y1, y2, r) {
+  const m = (y1 + y2) / 2;
+  wire(svg, [[x, y1], [x, m - 3]]); wire(svg, [[x, m + 3], [x, y2]]);
+  svg.appendChild(el('path', { d: `M ${x - 10} ${m - 3} H ${x + 10}`, stroke: 'var(--sch-sym)', 'stroke-width': 2.4 }));
+  svg.appendChild(el('path', { d: `M ${x - 5} ${m + 3} H ${x + 5}`, stroke: 'var(--sch-sym)', 'stroke-width': 2.4 }));
+  txt(svg, x + 14, m - 3, '+', { w: 700 });
+  ref(svg, x + 14, m + 10, r);
+}
+function ic(svg, o) { // {x,y,w,title,sub,left[],right[],topPin,bottomPin}
+  const pitch = 26, n = Math.max(o.left?.length || 0, o.right?.length || 0);
+  const h = 44 + n * pitch;
+  svg.appendChild(el('rect', { x: o.x, y: o.y, width: o.w, height: h, rx: 4,
+    fill: 'var(--ic-fill)', stroke: 'var(--sch-sym)', 'stroke-width': 1.8 }));
+  txt(svg, o.x + o.w / 2, o.y + 17, o.title, { anchor: 'middle', w: 700, size: 12, fill: 'var(--ink)' });
+  if (o.sub) txt(svg, o.x + o.w / 2, o.y + 31, o.sub, { anchor: 'middle', size: 9.5 });
+  const pins = {};
+  (o.left || []).forEach((p, i) => {
+    const y = o.y + 44 + i * pitch;
+    wire(svg, [[o.x - 12, y], [o.x, y]]);
+    txt(svg, o.x + 6, y + 3.5, p, { size: 10, fill: 'var(--ink)' });
+    pins[p] = { x: o.x - 12, y };
+  });
+  (o.right || []).forEach((p, i) => {
+    const y = o.y + 44 + i * pitch;
+    wire(svg, [[o.x + o.w, y], [o.x + o.w + 12, y]]);
+    txt(svg, o.x + o.w - 6, y + 3.5, p, { size: 10, fill: 'var(--ink)', anchor: 'end' });
+    pins[p] = { x: o.x + o.w + 12, y };
+  });
+  if (o.topPin) {
+    const x = o.x + o.w / 2;
+    wire(svg, [[x, o.y - 12], [x, o.y]]);
+    pins[o.topPin] = { x, y: o.y - 12 };
+    txt(svg, x + 5, o.y - 3, o.topPin, { size: 9.5 });
+  }
+  if (o.bottomPin) {
+    const x = o.x + o.w / 2;
+    wire(svg, [[x, o.y + h], [x, o.y + h + 12]]);
+    pins[o.bottomPin] = { x, y: o.y + h + 12 };
+    txt(svg, x + 5, o.y + h + 9, o.bottomPin, { size: 9.5 });
+  }
+  pins._h = h;
+  return pins;
+}
+function conn(svg, o) { // {x,y,title,pins[],dashed} — pines a la derecha
+  const pitch = 26, h = 30 + o.pins.length * pitch;
+  svg.appendChild(el('rect', { x: o.x, y: o.y, width: 58, height: h, rx: 4,
+    fill: 'var(--ic-fill)', stroke: 'var(--sch-sym)', 'stroke-width': 1.6,
+    'stroke-dasharray': o.dashed ? '5 4' : 'none' }));
+  txt(svg, o.x + 29, o.y + 16, o.title, { anchor: 'middle', w: 700, size: 10.5, fill: 'var(--ink)' });
+  const pins = {};
+  o.pins.forEach((p, i) => {
+    const y = o.y + 34 + i * pitch;
+    svg.appendChild(el('circle', { cx: o.x + 44, cy: y, r: 4.5,
+      fill: 'none', stroke: 'var(--sch-sym)', 'stroke-width': 1.6 }));
+    txt(svg, o.x + 8, y + 3.5, p, { size: 9.5, fill: 'var(--ink)' });
+    wire(svg, [[o.x + 48.5, y], [o.x + 70, y]]);
+    pins[p] = { x: o.x + 70, y };
+  });
+  pins._h = h;
+  return pins;
+}
+
+// ───────────────────────── Hojas ─────────────────────────
+const HOJAS = [];
+
+// HOJA 1 — Fuente
+{
+  const svg = makeSvg(880, 260, 'Hoja 1: fuente de alimentación');
+  const j1 = conn(svg, { x: 20, y: 56, title: 'J1 AC', pins: ['L', 'N'] });
+  fuseH(svg, j1.L.x, 190, j1.L.y, 'F1 2A');
+  wire(svg, [[j1.N.x, j1.N.y], [200, j1.N.y]]);
+  // taps de línea para el relé (hoja 4/5)
+  dot(svg, 170, j1.L.y); wire(svg, [[170, j1.L.y], [170, 200]]); net(svg, 170, 212, 'AC_L', 'middle');
+  dot(svg, 186, j1.N.y); wire(svg, [[186, j1.N.y], [186, 200]]); net(svg, 186, 226, 'AC_N', 'middle');
+  const hlk = ic(svg, { x: 200, y: 46, w: 150, title: 'HLK-PM01', sub: 'AC/DC 5 V · 3 W',
+    left: ['AC-L', 'AC-N'], right: ['+5V', 'GND'] });
+  // +5V rail
+  wire(svg, [[hlk['+5V'].x, hlk['+5V'].y], [470, hlk['+5V'].y]]);
+  dot(svg, 400, hlk['+5V'].y); pflag(svg, 400, hlk['+5V'].y, '5V');
+  dot(svg, 435, hlk['+5V'].y); capV(svg, 435, hlk['+5V'].y, 160, 'C1', '470µ', true); gnd(svg, 435, 160);
+  wire(svg, [[hlk.GND.x, hlk.GND.y], [382, hlk.GND.y], [382, 160]]); gnd(svg, 382, 160);
+  const ams = ic(svg, { x: 470, y: 60, w: 120, title: 'AMS1117-3.3', sub: 'LDO',
+    left: ['VI'], right: ['VO'], bottomPin: 'GND' });
+  gnd(svg, ams.GND.x, ams.GND.y + 2);
+  wire(svg, [[ams.VO.x, ams.VO.y], [720, ams.VO.y]]);
+  dot(svg, 650, ams.VO.y); capV(svg, 650, ams.VO.y, 160, 'C2', '10µ', true); gnd(svg, 650, 160);
+  pflag(svg, 720, ams.VO.y, '3V3');
+  HOJAS.push({ num: 1, title: 'Fuente de alimentación', svg,
+    desc: 'AC de red → fusible → conversor aislado de 5 V → LDO de 3.3 V. Igual a tu esquema en concepto; nombré HLK-PM01 como conversor genérico. Los taps AC_L / AC_N alimentan el relé y el sensado de las hojas 4 y 5.',
+    notes: ['Tu D5 (1N5819) es buena idea si es un ORing para alimentar desde el programador USB sin enchufar la placa a la red — mantenelo en ese rol, en serie desde el 5 V del programador hacia el nodo de 5 V.',
+            'La línea AC solo toca F1, el conversor, los contactos de K1 y el ACS712 — todo lo demás queda del lado aislado.'] });
+}
+
+// HOJA 2 — MCU y strapping
+{
+  const svg = makeSvg(920, 470, 'Hoja 2: ESP-12E y strapping');
+  const esp = ic(svg, { x: 340, y: 64, w: 180, title: 'ESP8266-12E', sub: 'U1',
+    left: ['RST', 'EN', 'GPIO0', 'GPIO2', 'GPIO15', 'TXD', 'RXD'],
+    right: ['GPIO4', 'GPIO5', 'GPIO14', 'GPIO12', 'GPIO13', 'ADC'],
+    topPin: 'VCC', bottomPin: 'GND' });
+  // pull-ups de strapping a 3V3
+  const pulls = [['RST', 150, 'R4'], ['EN', 195, 'R7'], ['GPIO0', 240, 'R9'], ['GPIO2', 285, 'R10']];
+  for (const [pin, x, r] of pulls) {
+    const y = esp[pin].y;
+    pflag(svg, x, 40, '3V3');
+    resV(svg, x, 40, 84, r, '10K');
+    wire(svg, [[x, 84], [x, y], [esp[pin].x, y]]);
+    if (pin === 'RST' || pin === 'GPIO0' || pin === 'GPIO2') dot(svg, x, y);
+  }
+  // botones RESET y PROG
+  btnH(svg, 78, esp.RST.y, 'SW1 RST'); wire(svg, [[104, esp.RST.y], [150, esp.RST.y]]);
+  wire(svg, [[78, esp.RST.y], [64, esp.RST.y], [64, esp.RST.y + 22]]); gnd(svg, 64, esp.RST.y + 22);
+  btnH(svg, 78, esp.GPIO0.y, 'SW2 PROG'); wire(svg, [[104, esp.GPIO0.y], [240, esp.GPIO0.y]]);
+  wire(svg, [[78, esp.GPIO0.y], [64, esp.GPIO0.y], [64, esp.GPIO0.y + 22]]); gnd(svg, 64, esp.GPIO0.y + 22);
+  // GPIO2 = DHT_DATA
+  wire(svg, [[285, esp.GPIO2.y], [196, esp.GPIO2.y]]); net(svg, 190, esp.GPIO2.y, 'DHT_DATA', 'end');
+  // GPIO15 pull-down
+  wire(svg, [[esp.GPIO15.x, esp.GPIO15.y], [304, esp.GPIO15.y]]);
+  resV(svg, 304, esp.GPIO15.y, esp.GPIO15.y + 52, 'R8', '10K'); gnd(svg, 304, esp.GPIO15.y + 52);
+  // VCC + desacople
+  const vt = esp.VCC;
+  wire(svg, [[vt.x, vt.y], [vt.x, 34]]); dot(svg, vt.x, 34); pflag(svg, vt.x, 34, '3V3');
+  wire(svg, [[vt.x, 34], [560, 34]]);
+  dot(svg, 520, 34); capV(svg, 520, 34, 78, 'C4', '100n'); gnd(svg, 520, 78);
+  capV(svg, 560, 34, 78, 'C5', '10µ'); gnd(svg, 560, 78);
+  // GND
+  gnd(svg, esp.GND.x, esp.GND.y + 2);
+  // nets a la derecha
+  const rnets = { GPIO4: 'SDA', GPIO5: 'SCL', GPIO14: 'ONEWIRE', GPIO12: 'BTN1', GPIO13: 'BTN2', ADC: 'ADC_IN' };
+  for (const [pin, name] of Object.entries(rnets)) {
+    wire(svg, [[esp[pin].x, esp[pin].y], [580, esp[pin].y]]);
+    net(svg, 586, esp[pin].y, name);
+  }
+  // header de programación J2 (con net labels)
+  const j2 = conn(svg, { x: 96, y: 300, title: 'J2 PROG', pins: ['3V3', 'TXD', 'RXD', 'RST', 'GPIO0', 'GND'] });
+  wire(svg, [[j2.TXD.x, j2.TXD.y], [255, j2.TXD.y], [255, esp.TXD.y], [esp.TXD.x, esp.TXD.y]]);
+  wire(svg, [[j2.RXD.x, j2.RXD.y], [275, j2.RXD.y], [275, esp.RXD.y], [esp.RXD.x, esp.RXD.y]]);
+  pflag(svg, j2['3V3'].x + 8, j2['3V3'].y, '3V3');
+  net(svg, j2.RST.x + 6, j2.RST.y, 'RST'); net(svg, j2.GPIO0.x + 6, j2.GPIO0.y, 'GPIO0');
+  wire(svg, [[j2.GND.x, j2.GND.y], [j2.GND.x + 8, j2.GND.y]]); gnd(svg, j2.GND.x + 8, j2.GND.y);
+  HOJAS.push({ num: 2, title: 'ESP-12E, strapping y programación', svg,
+    desc: 'El strapping completo que el módulo necesita para bootear siempre: EN, RST, GPIO0 y GPIO2 con pull-up de 10 kΩ, GPIO15 con pull-down. SW2 lleva GPIO0 a GND para entrar en modo flash. El pull-up de GPIO2 hace doble función: strapping y pull-up del DHT.',
+    notes: ['GPIO4/GPIO5 (SDA/SCL) y ADC salen como nets hacia las hojas 3 y 5. GPIO12/13/14 quedan para botones y 1-Wire — ver hoja 6.'],
+    warning: '<strong>IO9 / IO10 no se rutean</strong>: son SD_D2/SD_D3 de la flash interna del ESP-12E. En tu esquema van al conector J2 — sacalos, usarlos cuelga el módulo (salvo reconfigurar la flash en modo DOUT).' });
+}
+
+// HOJA 3 — Bus I2C: PCF8574 + RTC
+{
+  const svg = makeSvg(920, 440, 'Hoja 3: bus I2C, PCF8574 y RTC');
+  // pull-ups del bus
+  pflag(svg, 200, 40, '3V3'); resV(svg, 200, 40, 108, 'RP1', '4.7K');
+  pflag(svg, 244, 40, '3V3'); resV(svg, 244, 40, 134, 'RP2', '4.7K');
+  const pcf = ic(svg, { x: 340, y: 64, w: 170, title: 'PCF8574TS', sub: 'U2 · 0x27',
+    left: ['SDA', 'SCL', 'A0', 'A1', 'A2', 'INT'],
+    right: ['P0', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'],
+    topPin: 'VDD', bottomPin: 'VSS' });
+  net(svg, 120, pcf.SDA.y, 'SDA', 'end'); wire(svg, [[126, pcf.SDA.y], [pcf.SDA.x, pcf.SDA.y]]); dot(svg, 200, pcf.SDA.y);
+  net(svg, 120, pcf.SCL.y, 'SCL', 'end'); wire(svg, [[126, pcf.SCL.y], [pcf.SCL.x, pcf.SCL.y]]); dot(svg, 244, pcf.SCL.y);
+  // A0-A2 a 3V3 = 0x27
+  wire(svg, [[pcf.A0.x, pcf.A0.y], [300, pcf.A0.y], [300, pcf.A2.y], [pcf.A2.x, pcf.A2.y]]);
+  wire(svg, [[pcf.A1.x, pcf.A1.y], [300, pcf.A1.y]]);
+  dot(svg, 300, pcf.A0.y); dot(svg, 300, pcf.A1.y);
+  pflag(svg, 300, pcf.A0.y, '3V3');
+  txt(svg, 262, pcf.A1.y + 16, '= 0x27', { fill: 'var(--sch-net)', w: 700 });
+  txt(svg, pcf.INT.x - 26, pcf.INT.y + 3.5, 'n/c', {});
+  // VDD/VSS
+  pflag(svg, pcf.VDD.x, pcf.VDD.y, '3V3'); gnd(svg, pcf.VSS.x, pcf.VSS.y + 2);
+  // P0..P7 nets
+  for (const p of ['P0', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'])
+    net(svg, pcf[p].x + 6, pcf[p].y, p);
+  // DS1307
+  const rtc = ic(svg, { x: 640, y: 64, w: 170, title: 'DS1307Z+', sub: 'U5 · 0x68',
+    left: ['SDA', 'SCL', 'VBAT'], right: ['X1', 'X2'], topPin: 'VCC', bottomPin: 'GND' });
+  net(svg, rtc.SDA.x - 46, rtc.SDA.y, 'SDA'); wire(svg, [[rtc.SDA.x - 20, rtc.SDA.y], [rtc.SDA.x, rtc.SDA.y]]);
+  net(svg, rtc.SCL.x - 46, rtc.SCL.y, 'SCL'); wire(svg, [[rtc.SCL.x - 20, rtc.SCL.y], [rtc.SCL.x, rtc.SCL.y]]);
+  pflag(svg, rtc.VCC.x, rtc.VCC.y, '5V');
+  txt(svg, rtc.VCC.x + 12, rtc.VCC.y - 4, '⚠ 5 V, no 3V3', { fill: 'var(--warn)', size: 10 });
+  gnd(svg, rtc.GND.x, rtc.GND.y + 2);
+  // cristal
+  wire(svg, [[rtc.X1.x, rtc.X1.y], [850, rtc.X1.y], [850, rtc.X1.y + 0]]);
+  wire(svg, [[rtc.X2.x, rtc.X2.y], [850, rtc.X2.y]]);
+  xtalH(svg, 850, 890, rtc.X1.y, ''); // stub visual
+  wire(svg, [[890, rtc.X1.y], [896, rtc.X1.y], [896, rtc.X2.y], [850, rtc.X2.y]]);
+  ref(svg, 862, rtc.X1.y - 14, 'Y1 32.768k');
+  // batería
+  wire(svg, [[rtc.VBAT.x, rtc.VBAT.y], [600, rtc.VBAT.y]]);
+  battV(svg, 600, rtc.VBAT.y, rtc.VBAT.y + 54, 'BT1 CR2032'); gnd(svg, 600, rtc.VBAT.y + 54);
+  // header expansión
+  const j8 = conn(svg, { x: 96, y: 290, title: 'J8 I²C', pins: ['3V3', 'SDA', 'SCL', 'GND'] });
+  pflag(svg, j8['3V3'].x + 8, j8['3V3'].y, '3V3');
+  net(svg, j8.SDA.x + 6, j8.SDA.y, 'SDA'); net(svg, j8.SCL.x + 6, j8.SCL.y, 'SCL');
+  wire(svg, [[j8.GND.x, j8.GND.y], [j8.GND.x + 8, j8.GND.y]]); gnd(svg, j8.GND.x + 8, j8.GND.y);
+  HOJAS.push({ num: 3, title: 'Bus I²C — expansor y RTC', svg,
+    desc: 'Un solo par de pull-ups de 4.7 kΩ a 3V3 para todo el bus. A0–A2 del PCF van a 3V3 para que la dirección sea 0x27, la misma del módulo del banco y del firmware. El DS1307 se alimenta de 5 V (su spec) — el bus sigue siendo seguro para el ESP porque los pull-ups van a 3V3 y el VIH del DS1307 es 2.2 V.',
+    notes: ['Alternativa al DS1307: DS3231 — funciona a 3V3 directo, tiene TCXO (mucha más precisión) y el firmware se adapta cambiando una línea (RtcDS3231 en vez de RtcDS1307, misma librería Makuna).'] });
+}
+
+// HOJA 4 — Salidas: driver del relé corregido, LEDs y header
+{
+  const svg = makeSvg(920, 400, 'Hoja 4: salidas — relé onboard, LEDs y header J11');
+  // etapa inversora PNP + NMOS
+  net(svg, 40, 150, 'P0');
+  resH(svg, 64, 130, 150, 'R13', '4.7K');
+  wire(svg, [[130, 150], [186, 150]]); dot(svg, 160, 150);
+  // pull-up base-emisor
+  resV(svg, 160, 106, 150, 'R14', '10K');
+  const q3 = { cx: 200, cy: 150 };
+  pnp(svg, q3.cx, q3.cy, 'Q3 BC557');
+  // emisor a 3V3 (rail y=92)
+  wire(svg, [[q3.cx + 6, q3.cy - 14], [q3.cx + 6, 92], [160, 92], [160, 106]]);
+  dot(svg, 206, 92); pflag(svg, 206, 92, '3V3');
+  // colector a nodo gate
+  wire(svg, [[q3.cx + 6, q3.cy + 14], [q3.cx + 6, 210], [300, 210]]);
+  dot(svg, 264, 210); resV(svg, 264, 210, 262, 'R1', '10K'); gnd(svg, 264, 262);
+  const q2 = { cx: 314, cy: 210 };
+  nmos(svg, q2.cx, q2.cy, 'Q2 2N7002');
+  gnd(svg, q2.cx + 6, q2.cy + 14);
+  // bobina K1 + flyback
+  wire(svg, [[q2.cx + 6, q2.cy - 14], [q2.cx + 6, 158]]);
+  svg.appendChild(el('rect', { x: q2.cx - 2, y: 108, width: 16, height: 50,
+    fill: 'var(--ic-fill)', stroke: 'var(--sch-sym)', 'stroke-width': 1.8 }));
+  ref(svg, q2.cx + 22, 130, 'K1'); txt(svg, q2.cx + 22, 142, 'bobina 5V');
+  wire(svg, [[q2.cx + 6, 108], [q2.cx + 6, 76]]);
+  dot(svg, q2.cx + 6, 88); pflag(svg, q2.cx + 6, 76, '5V');
+  // flyback D1
+  wire(svg, [[q2.cx + 6, 88], [396, 88]]);
+  diodeV(svg, 396, 88, 176, 'D1 M7', '', { up: true });
+  wire(svg, [[396, 176], [q2.cx + 6, 176]]); dot(svg, q2.cx + 6, 176);
+  // contactos
+  const pvt = { x: 500, y: 130 };
+  svg.appendChild(el('path', { d: `M ${q2.cx + 14} 130 L ${pvt.x - 44} 130`,
+    stroke: 'var(--sch-sym)', 'stroke-width': 1, 'stroke-dasharray': '3 4' }));
+  net(svg, pvt.x - 38, pvt.y, 'AC_L'); wire(svg, [[pvt.x - 8, pvt.y], [pvt.x, pvt.y]]);
+  dot(svg, pvt.x, pvt.y);
+  svg.appendChild(el('path', { d: `M ${pvt.x} ${pvt.y} L ${pvt.x + 34} ${pvt.y - 16}`,
+    stroke: 'var(--sch-sym)', 'stroke-width': 2 }));
+  wire(svg, [[pvt.x + 36, pvt.y - 20], [pvt.x + 60, pvt.y - 20]]);
+  net(svg, pvt.x + 66, pvt.y - 20, 'LOAD_L');
+  txt(svg, pvt.x + 38, pvt.y - 28, 'NO', {});
+  wire(svg, [[pvt.x + 36, pvt.y + 12], [pvt.x + 52, pvt.y + 12]]);
+  txt(svg, pvt.x + 56, pvt.y + 15, 'NC n/c', {});
+  // LEDs activo-LOW
+  pflag(svg, 120, 330, '3V3'); wire(svg, [[120, 330], [120, 330]]);
+  resH(svg, 120, 176, 330, 'R5', '330'); ledH(svg, 176, 224, 330, 'LED1');
+  wire(svg, [[224, 330], [250, 330]]); net(svg, 256, 330, 'P6');
+  pflag(svg, 330, 330, '3V3');
+  resH(svg, 330, 386, 330, 'R6', '330'); ledH(svg, 386, 434, 330, 'LED2');
+  wire(svg, [[434, 330], [460, 330]]); net(svg, 466, 330, 'P7');
+  txt(svg, 120, 366, 'LEDs de estado — el PCF los enciende hundiendo a LOW', { sans: true, size: 11 });
+  // header J11
+  const j11 = conn(svg, { x: 700, y: 56, title: 'J11 SALIDAS',
+    pins: ['P1', 'P2', 'P3', 'P4', 'P5', '5V', 'GND'] });
+  for (const p of ['P1', 'P2', 'P3', 'P4', 'P5']) net(svg, j11[p].x + 6, j11[p].y, p);
+  pflag(svg, j11['5V'].x + 8, j11['5V'].y, '5V');
+  wire(svg, [[j11.GND.x, j11.GND.y], [j11.GND.x + 8, j11.GND.y]]); gnd(svg, j11.GND.x + 8, j11.GND.y);
+  HOJAS.push({ num: 4, title: 'Salidas — driver corregido, LEDs y header', svg,
+    desc: 'La corrección principal: P0 en LOW enciende el relé. El PCF hunde la base de Q3 (BC557) a través de R13; Q3 con el emisor en 3V3 entrega un nivel de gate firme al 2N7002, que conmuta la bobina de 5 V. En el power-on (P0 alto débil) R14 mantiene a Q3 cortado y R1 el gate a GND: relé apagado, garantizado.',
+    notes: ['El PCF8574 hunde hasta 25 mA por pin pero solo entrega ~100 µA en alto — por eso toda carga se cuelga de 3V3/5V y se activa hundiendo a LOW. El header J11 queda directamente compatible con módulos de relé comerciales (activos por LOW).'] });
+}
+
+// HOJA 5 — Sensado: ACS712 + divisor + LDR
+{
+  const svg = makeSvg(880, 340, 'Hoja 5: sensado de corriente y LDR');
+  const acs = ic(svg, { x: 120, y: 60, w: 170, title: 'ACS712-30A', sub: 'U6',
+    left: ['IP+', 'IP-'], right: ['VIOUT'], topPin: 'VCC', bottomPin: 'GND' });
+  pflag(svg, acs.VCC.x, acs.VCC.y, '5V'); gnd(svg, acs.GND.x, acs.GND.y + 2);
+  net(svg, 60, acs['IP+'].y, 'LOAD_L', 'end'); wire(svg, [[66, acs['IP+'].y], [acs['IP+'].x, acs['IP+'].y]]);
+  // IP- baja hacia J3
+  const j3 = conn(svg, { x: 96, y: 220, title: 'J3 LUZ', pins: ['L', 'N'] });
+  wire(svg, [[acs['IP-'].x, acs['IP-'].y], [88, acs['IP-'].y], [88, 200]]);
+  wire(svg, [[88, 200], [200, 200], [200, j3.L.y], [j3.L.x, j3.L.y]]);
+  net(svg, j3.N.x + 40, j3.N.y, 'AC_N', 'middle'); wire(svg, [[j3.N.x, j3.N.y], [j3.N.x + 16, j3.N.y]]);
+  // filtro + divisor
+  wire(svg, [[acs.VIOUT.x, acs.VIOUT.y], [430, acs.VIOUT.y]]);
+  dot(svg, 350, acs.VIOUT.y); capV(svg, 350, acs.VIOUT.y, 168, 'C3', '100n'); gnd(svg, 350, 168);
+  resV(svg, 430, acs.VIOUT.y, 168, 'R3', '40K');
+  wire(svg, [[430, 168], [430, 232]]);
+  resV(svg, 430, 232, 288, 'R11', '10K'); gnd(svg, 430, 288);
+  wire(svg, [[430, 200], [500, 200]]); dot(svg, 430, 200); net(svg, 506, 200, 'ADC_IN');
+  txt(svg, 458, 224, '5 V × 10/50 = 1 V — fondo de escala del ADC', { sans: true, size: 11 });
+  // LDR alternativo
+  pflag(svg, 660, 60, '3V3');
+  resV(svg, 660, 60, 116, 'LDR1', '');
+  svg.appendChild(el('path', { d: 'M 646 96 l 8 -8 m -3 8 l 8 -8',
+    stroke: 'var(--sch-sym)', 'stroke-width': 1.4, fill: 'none' }));
+  wire(svg, [[660, 116], [660, 140]]);
+  // jumper JP1
+  dot(svg, 660, 140);
+  svg.appendChild(el('circle', { cx: 660, cy: 152, r: 4, fill: 'none', stroke: 'var(--sch-sym)', 'stroke-width': 1.6 }));
+  svg.appendChild(el('circle', { cx: 660, cy: 172, r: 4, fill: 'none', stroke: 'var(--sch-sym)', 'stroke-width': 1.6 }));
+  wire(svg, [[660, 144], [660, 148]]); wire(svg, [[660, 176], [660, 196]]);
+  ref(svg, 672, 165, 'JP1');
+  net(svg, 660, 208, 'ADC_IN', 'middle');
+  txt(svg, 570, 246, 'JP1 cerrado = LDR al ADC (usa el mismo R11 como divisor).', { sans: true, size: 11 });
+  txt(svg, 570, 262, 'Nunca junto con el ACS712 — es tu nota del esquema, formalizada.', { sans: true, size: 11 });
+  HOJAS.push({ num: 5, title: 'Sensado — corriente de la carga y LDR', svg,
+    desc: 'El ACS712 en serie con la fase conmutada mide la corriente real de la lámpara: sirve para confirmar por MQTT que la carga encendió de verdad. Tu divisor 40K/10K está bien calculado y lo mantengo igual. El LDR comparte el nodo ADC vía JP1.',
+    notes: ['Sugerencia de firmware a futuro: publicar la corriente RMS en un tópico MQTT y alarmar si el timer dice ON pero la corriente es cero (lámpara quemada).'] });
+}
+
+// HOJA 6 — Puerto de sensores universal (DHT / 1-Wire por stuffing) y botones
+{
+  const svg = makeSvg(920, 300, 'Hoja 6: puertos de sensor configurables y botones');
+  // Puerto A
+  const j7 = conn(svg, { x: 30, y: 60, title: 'J7 SENS-A', pins: ['3V3', 'DATA', 'GND'] });
+  pflag(svg, j7['3V3'].x + 8, j7['3V3'].y, '3V3');
+  wire(svg, [[j7.GND.x, j7.GND.y], [j7.GND.x + 8, j7.GND.y]]); gnd(svg, j7.GND.x + 8, j7.GND.y);
+  wire(svg, [[j7.DATA.x, j7.DATA.y], [170, j7.DATA.y]]); dot(svg, 170, j7.DATA.y);
+  pflag(svg, 170, 48, '3V3'); resV(svg, 170, 48, j7.DATA.y, 'RA', '4.7K');
+  resH(svg, 170, 250, j7.DATA.y, 'RS1', '0Ω'); net(svg, 256, j7.DATA.y, 'GPIO2');
+  wire(svg, [[170, j7.DATA.y], [170, 216]]);
+  resH(svg, 170, 250, 216, 'RS2', '0Ω'); net(svg, 256, 216, 'GPIO14');
+  txt(svg, 30, 262, 'Puerto A: DHT22 o DS18B20 — lo define qué RS se puebla.', { sans: true, size: 11 });
+  // Puerto B
+  const j9 = conn(svg, { x: 400, y: 60, title: 'J9 SENS-B', pins: ['3V3', 'DATA', 'GND'] });
+  pflag(svg, j9['3V3'].x + 8, j9['3V3'].y, '3V3');
+  wire(svg, [[j9.GND.x, j9.GND.y], [j9.GND.x + 8, j9.GND.y]]); gnd(svg, j9.GND.x + 8, j9.GND.y);
+  wire(svg, [[j9.DATA.x, j9.DATA.y], [540, j9.DATA.y]]); dot(svg, 540, j9.DATA.y);
+  pflag(svg, 540, 48, '3V3'); resV(svg, 540, 48, j9.DATA.y, 'RB', '4.7K');
+  resH(svg, 540, 620, j9.DATA.y, 'RS3', '0Ω'); net(svg, 626, j9.DATA.y, 'GPIO2');
+  wire(svg, [[540, j9.DATA.y], [540, 216]]);
+  resH(svg, 540, 620, 216, 'RS4', '0Ω'); net(svg, 626, 216, 'GPIO14');
+  txt(svg, 400, 262, 'Puerto B: idéntico — mismos footprints, otro par de RS.', { sans: true, size: 11 });
+  // Botones
+  const j4 = conn(svg, { x: 750, y: 60, title: 'J4/J6 BOT', pins: ['BTN1', 'BTN2', 'GND'] });
+  net(svg, j4.BTN1.x + 6, j4.BTN1.y, 'BTN1');
+  net(svg, j4.BTN2.x + 6, j4.BTN2.y, 'BTN2');
+  wire(svg, [[j4.GND.x, j4.GND.y], [j4.GND.x + 8, j4.GND.y]]); gnd(svg, j4.GND.x + 8, j4.GND.y);
+  txt(svg, 750, 262, 'GPIO12/13, pull-up interno.', { sans: true, size: 11 });
+  HOJAS.push({ num: 6, title: 'Puertos de sensor configurables y botones', svg,
+    desc: 'Dos puertos de sensor idénticos (3V3 / DATA / GND) con pull-up de 4.7 kΩ — que sirve tanto para el DHT22 como para el DS18B20. Cuatro resistencias de 0 Ω (RS1–RS4) rutean el DATA de cada puerto a GPIO2 o GPIO14: el mismo PCB se ensambla como termohigrómetro, sonda 1-Wire, o ambos, solo poblando distintas RS.',
+    notes: ['GPIO2 es pin de strapping: cualquier sensor que caiga ahí cumple igual el requisito de boot, porque ambos dejan la línea en reposo alto gracias al pull-up. RA/RB en paralelo con el pull-up de strapping de la hoja 2 dan ~3.2 kΩ — sin problema.',
+            'Si la pantalla pasa a ser un OLED I²C (SSD1306 en el mismo bus, 0x3C), IO12/13/14 quedan libres de verdad y desaparecen todos los “solo sin pantalla” del diseño.'],
+    warning: '<strong>Regla de ensamblado:</strong> nunca poblar dos RS que lleven al mismo GPIO (cortocircuitaría los DATA de ambos puertos).',
+    extra: `<div class="table-wrap" style="margin-top:14px"><table>
+      <thead><tr><th>Ensamblado</th><th>RS1<br>A→GPIO2</th><th>RS2<br>A→GPIO14</th><th>RS3<br>B→GPIO2</th><th>RS4<br>B→GPIO14</th><th>Sensores</th><th>Firmware</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Board actual</strong></td><td>✔</td><td>—</td><td>—</td><td>—</td><td>DHT22 en A</td><td><code>ppc-board</code> (DHT en GPIO2)</td></tr>
+        <tr><td><strong>Completo</strong></td><td>—</td><td>✔</td><td>✔</td><td>—</td><td>DHT22 en A + DS18B20 en B</td><td><code>ppc-full</code> (DHT GPIO14, 1-Wire GPIO2)</td></tr>
+        <tr><td><strong>Solo sonda</strong></td><td>✔</td><td>—</td><td>—</td><td>—</td><td>DS18B20 en A</td><td><code>ppc-temp</code> (1-Wire en GPIO2)</td></tr>
+      </tbody></table></div>` });
+}
+
+// ───────────────────────── Render de la página ─────────────────────────
+const cont = document.getElementById('hojas');
+for (const h of HOJAS) {
+  const s = document.createElement('section');
+  s.className = 'hoja';
+  s.innerHTML = `<div class="hoja-head"><span class="hoja-num">HOJA ${h.num}/6</span><h2>${h.title}</h2></div>
+    <p class="hoja-desc">${h.desc}</p>`;
+  const wrap = document.createElement('div');
+  wrap.className = 'sch-wrap';
+  wrap.appendChild(h.svg);
+  s.appendChild(wrap);
+  for (const n of (h.notes || [])) {
+    const p = document.createElement('p'); p.className = 'note'; p.textContent = n; s.appendChild(p);
+  }
+  if (h.warning) {
+    const p = document.createElement('p'); p.className = 'warning'; p.innerHTML = h.warning; s.appendChild(p);
+  }
+  if (h.extra) {
+    const d = document.createElement('div'); d.innerHTML = h.extra; s.appendChild(d);
+  }
+  cont.appendChild(s);
+}
+</script>
+
+</body>
+</html>
