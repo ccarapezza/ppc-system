@@ -1,0 +1,5 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "Fuente220a5V")(type "KiCad")(uri "${KIPRJMOD}/libs/Fuente220a5V.pretty")(options "")(descr "Recuperada del cache del PCB"))
+  (lib (name "PPC_legacy")(type "KiCad")(uri "${KIPRJMOD}/libs/PPC_legacy.pretty")(options "")(descr "Footprints recuperados del cache del PCB"))
+)

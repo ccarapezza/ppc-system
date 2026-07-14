@@ -1,0 +1,6 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "Fuente220a5v")(type "KiCad")(uri "${KIPRJMOD}/libs/Fuente220a5v.kicad_sym")(options "")(descr "Recuperada del cache del esquema"))
+  (lib (name "ESP8266-12E_ESP-12E")(type "KiCad")(uri "${KIPRJMOD}/libs/ESP8266-12E_ESP-12E.kicad_sym")(options "")(descr "Recuperada del cache del esquema"))
+  (lib (name "stepdown")(type "KiCad")(uri "${KIPRJMOD}/libs/stepdown.kicad_sym")(options "")(descr ""))
+)
