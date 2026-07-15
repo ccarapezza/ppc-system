@@ -7191,16 +7191,7 @@
 		)
 		(uuid "352aa8c8-c900-4c39-8b69-b1e624863632")
 	)
-	(wire
-		(pts
-			(xy 133.35 110.49) (xy 144.78 110.49)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "3667c89d-326d-438d-8318-02aaf73af4e6")
-	)
+	
 	(wire
 		(pts
 			(xy 100.33 43.18) (xy 100.33 30.48)
@@ -7302,16 +7293,7 @@
 		(uuid "3d727775-3c2d-4c7e-9ba2-f0e41db2624d")
 	)
 	
-	(wire
-		(pts
-			(xy 127 106.68) (xy 133.35 106.68)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "3eb2b50e-da52-4b62-9c9d-175c93e53886")
-	)
+	
 	(wire
 		(pts
 			(xy 118.11 71.12) (xy 118.11 81.28)
@@ -8100,16 +8082,7 @@
 		)
 		(uuid "a1d2a96f-fe5d-4aab-a860-68aac82df0e9")
 	)
-	(wire
-		(pts
-			(xy 133.35 106.68) (xy 133.35 110.49)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "a33979d7-95d1-4745-8fd5-8c94e92428f1")
-	)
+	
 	(wire
 		(pts
 			(xy 49.53 81.28) (xy 54.61 81.28)
@@ -11268,7 +11241,7 @@
 	)
 	(symbol
 		(lib_id "Device:R")
-		(at 127 110.49 0)
+		(at 148.59 124.46 0)
 		(unit 1)
 		(exclude_from_sim no)
 		(in_bom yes)
@@ -11277,7 +11250,7 @@
 		(fields_autoplaced yes)
 		(uuid "7737ac30-be05-4e56-a17c-b2b07f82df07")
 		(property "Reference" "R8"
-			(at 129.54 109.22 0)
+			(at 151.13 123.19 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -11286,7 +11259,7 @@
 			)
 		)
 		(property "Value" "1K"
-			(at 129.54 111.76 0)
+			(at 151.13 125.73 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -11295,7 +11268,7 @@
 			)
 		)
 		(property "Footprint" "Resistor_SMD:R_1206_3216Metric"
-			(at 125.222 110.49 90)
+			(at 146.812 124.46 90)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -11304,7 +11277,7 @@
 			)
 		)
 		(property "Datasheet" "~"
-			(at 127 110.49 0)
+			(at 148.59 124.46 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -11313,7 +11286,7 @@
 			)
 		)
 		(property "Description" ""
-			(at 127 110.49 0)
+			(at 148.59 124.46 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -14818,7 +14791,7 @@
 	)
 	(symbol
 		(lib_id "power:GND")
-		(at 127 114.3 0)
+		(at 148.59 128.27 0)
 		(unit 1)
 		(exclude_from_sim no)
 		(in_bom yes)
@@ -14827,7 +14800,7 @@
 		(fields_autoplaced yes)
 		(uuid "f55e90d5-2c15-4904-8b8d-6c58db232689")
 		(property "Reference" "#PWR037"
-			(at 127 120.65 0)
+			(at 148.59 134.62 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -14836,7 +14809,7 @@
 			)
 		)
 		(property "Value" "GND"
-			(at 127 119.38 0)
+			(at 148.59 133.35 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -14844,7 +14817,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 127 114.3 0)
+			(at 148.59 128.27 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -14853,7 +14826,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 127 114.3 0)
+			(at 148.59 128.27 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -14862,7 +14835,7 @@
 			)
 		)
 		(property "Description" ""
-			(at 127 114.3 0)
+			(at 148.59 128.27 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -15833,6 +15806,22 @@
 				)
 			)
 		)
+	)
+	(wire
+		(pts
+			(xy 148.59 120.65) (xy 153.67 120.65)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "fcd5b129-2322-4c2b-bfde-eabc413f376d")
+	)
+	(junction
+		(at 153.67 120.65)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "e96a4683-434d-4357-bf17-90b4ec0307ca")
 	)
 	(no_connect
 		(at 109.22 92.71)
