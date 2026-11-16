@@ -1,8 +1,8 @@
 'use client';
 
-import { useDeviceWebSocket } from '@/hooks/useDeviceWebSocket';
-import { useUser } from '@clerk/nextjs';
-import { useState, useEffect } from 'react';
+import { pendingKey, useDevices } from '@/contexts/DeviceContext';
+import { useAuth } from 'react-oidc-context';
+import { useEffect } from 'react';
 import type { Device } from '@/types/mqtt';
 import { TimerPanel } from './modules/TimerPanel';
 import { ThmPanel } from './modules/ThmPanel';
@@ -14,32 +14,25 @@ interface DeviceDetailProps {
 }
 
 export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) => {
-  const { user } = useUser();
-  const { deviceInfos, requestDeviceInfo, controlDigitalOutput } = useDeviceWebSocket();
-  const [isLoading, setIsLoading] = useState(true);
-  
+  const auth = useAuth();
+  const { deviceInfos, pendingOutputs, error, requestDeviceInfo, controlDigitalOutput } = useDevices();
+
   const deviceInfo = deviceInfos.get(device.device_id);
-  const isOwnDevice = device.user_id === user?.id;
+  // Sólo se muestra "cargando" la primera vez; después el contexto
+  // actualiza los datos en el lugar
+  const isLoading = !deviceInfo;
+  const isOwnDevice = device.user_id === auth.user?.profile.sub;
 
+  // Pedir datos frescos al abrir (el contexto ya hace el polling)
   useEffect(() => {
-    if (isOwnDevice) {
-      setIsLoading(true);
-      requestDeviceInfo(device.device_id);
-      
-      // Auto-refresh cada 30 segundos
-      const interval = setInterval(() => {
-        requestDeviceInfo(device.device_id);
-      }, 30000);
-
-      return () => clearInterval(interval);
-    }
+    if (isOwnDevice) requestDeviceInfo(device.device_id);
   }, [device.device_id, isOwnDevice, requestDeviceInfo]);
 
-  useEffect(() => {
-    if (deviceInfo) {
-      setIsLoading(false);
-    }
-  }, [deviceInfo]);
+  const pendingOutputIds = new Set(
+    (deviceInfo?.digitalOutputs ?? [])
+      .filter((o) => pendingOutputs.has(pendingKey(device.device_id, o.id)))
+      .map((o) => o.id),
+  );
 
   const handleOutputToggle = (outputId: number, currentState: boolean) => {
     controlDigitalOutput(device.device_id, outputId, !currentState);
@@ -124,6 +117,12 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
             </div>
           ) : (
             <div className="space-y-6">
+              {error && (
+                <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg px-4 py-3 text-sm">
+                  {error}
+                </div>
+              )}
+
               {/* Device Time — shown for all device types */}
               {deviceInfo.time && (
                 <div className="bg-gray-50 rounded-lg p-4">
@@ -139,6 +138,7 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
                 <TimerPanel
                   digitalOutputs={deviceInfo.digitalOutputs}
                   alarms={deviceInfo.alarms}
+                  pendingOutputIds={pendingOutputIds}
                   onOutputToggle={handleOutputToggle}
                 />
               )}

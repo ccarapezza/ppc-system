@@ -1,0 +1,103 @@
+// Cliente mínimo de la API REST de OpenRemote y traducción de assets al
+// modelo que usan los componentes del portal (Device / DeviceInfo).
+//
+// Cada placa es un ThingAsset con atributos alimentados por el MQTT Agent
+// (ver infra/openremote/poc/provision_device.py): deviceId, deviceType,
+// online, temperature, humidity, vpd, stage, sensorOk, output0..N, etc.
+import { config } from './config';
+import type { Device, DeviceInfo, DeviceType, DigitalOutput, VpdStage } from '@/types/mqtt';
+
+interface OrAttribute {
+  name: string;
+  type: string;
+  value?: unknown;
+  timestamp?: number;
+}
+
+export interface OrAsset {
+  id: string;
+  name: string;
+  type: string;
+  createdOn?: number;
+  attributes: Record<string, OrAttribute>;
+}
+
+export class OpenRemoteError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+async function api<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${config.orApiUrl}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: 'no-store',
+  });
+  if (!res.ok) throw new OpenRemoteError(res.status, `OpenRemote ${method} ${path}: HTTP ${res.status}`);
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+const value = <T>(asset: OrAsset, name: string) => asset.attributes[name]?.value as T | undefined;
+
+// Una placa PPC es un ThingAsset con atributo deviceId
+export const isPpcDevice = (asset: OrAsset) => asset.attributes.deviceId !== undefined;
+
+export const deviceIdOf = (asset: OrAsset) => value<string>(asset, 'deviceId') ?? asset.id;
+
+// Placas visibles para el usuario. A un usuario restringido (cliente)
+// OpenRemote le devuelve sólo los assets vinculados a él.
+export async function fetchDeviceAssets(token: string): Promise<OrAsset[]> {
+  const assets = await api<OrAsset[]>(token, 'POST', '/asset/query', {
+    realm: { name: config.orRealm },
+    types: ['ThingAsset'],
+  });
+  return assets.filter(isPpcDevice);
+}
+
+// Escribe un atributo (p. ej. output0 = true). El MQTT Agent lo publica en
+// devices/<MAC>/control y la placa confirma publicando su estado.
+export async function writeAttribute(token: string, assetId: string, name: string, newValue: unknown) {
+  const result = await api<{ failure?: string }>(
+    token, 'PUT', `/asset/${encodeURIComponent(assetId)}/attribute/${encodeURIComponent(name)}`, newValue,
+  );
+  if (result?.failure) throw new OpenRemoteError(400, `No se pudo escribir ${name}: ${result.failure}`);
+}
+
+const lastUpdate = (asset: OrAsset) =>
+  Math.max(0, ...Object.values(asset.attributes).map((a) => a.timestamp ?? 0));
+
+export function toDevice(asset: OrAsset, userId?: string): Device {
+  const updated = lastUpdate(asset);
+  return {
+    asset_id: asset.id,
+    device_id: deviceIdOf(asset),
+    device_name: asset.name,
+    device_type: (value<string>(asset, 'deviceType') ?? 'base') as DeviceType,
+    is_online: value<boolean>(asset, 'online') === true,
+    last_seen: new Date(updated || Date.now()).toISOString(),
+    first_seen: new Date(asset.createdOn ?? Date.now()).toISOString(),
+    linked: true,
+    user_id: userId,
+  };
+}
+
+export function toDeviceInfo(asset: OrAsset): DeviceInfo {
+  const outputs: DigitalOutput[] = Object.keys(asset.attributes)
+    .map((name) => /^output(\d+)$/.exec(name))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .map((m) => ({ id: Number(m[1]), state: value<boolean>(asset, m[0]) === true }))
+    .sort((a, b) => a.id - b.id);
+
+  return {
+    digitalOutputs: outputs.length > 0 ? outputs : undefined,
+    temperature: value<number>(asset, 'temperature'),
+    humidity: value<number>(asset, 'humidity'),
+    vpd: value<number>(asset, 'vpd'),
+    stage: value<VpdStage>(asset, 'stage'),
+    sensorOk: value<boolean>(asset, 'sensorOk'),
+    _lastUpdate: lastUpdate(asset) || undefined,
+  };
+}

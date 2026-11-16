@@ -1,4 +1,5 @@
-// Tipos para la integración MQTT/WebSocket
+// Tipos de los dispositivos PPC, tal como los muestra el portal.
+// Los datos vienen de OpenRemote (ver src/lib/openremote.ts).
 
 // Tipos de dispositivo que coinciden con el firmware
 export type DeviceType = 'base' | 'timer' | 'thm' | 'temp' | 'full' | 'board';
@@ -14,6 +15,8 @@ export type VpdStage =
   | 'Unknown';
 
 export interface Device {
+  // Id del asset en OpenRemote (para escribir sus atributos)
+  asset_id?: string;
   device_id: string;
   device_name: string;
   device_type: DeviceType;
@@ -27,7 +30,8 @@ export interface Device {
 
 export interface DigitalOutput {
   id: number;
-  pin: number;
+  // OpenRemote no conoce el pin físico
+  pin?: number;
   state: boolean;
 }
 
@@ -66,90 +70,3 @@ export interface DeviceInfo {
   _stale?: boolean;
   _offlineSince?: number;
 }
-
-export interface DeviceListMessage {
-  type: 'device_list';
-  devices: Device[];
-}
-
-export interface LinkResultMessage {
-  type: 'link_result';
-  success: boolean;
-  deviceId: string;
-  error?: string;
-}
-
-export interface UnlinkResultMessage {
-  type: 'unlink_result';
-  success: boolean;
-  deviceId: string;
-  error?: string;
-}
-
-export interface DeviceInfoMessage {
-  type: 'device_info';
-  deviceId: string;
-  data: DeviceInfo;
-}
-
-export interface DeviceInfoErrorMessage {
-  type: 'device_info_error';
-  deviceId: string;
-  error: string;
-}
-
-export interface ControlResultMessage {
-  type: 'control_result';
-  success: boolean;
-  deviceId: string;
-  data?: any;
-  error?: string;
-}
-
-export type WebSocketMessage =
-  | DeviceListMessage
-  | LinkResultMessage
-  | UnlinkResultMessage
-  | DeviceInfoMessage
-  | DeviceInfoErrorMessage
-  | ControlResultMessage;
-
-export interface LinkDeviceMessage {
-  type: 'link_device';
-  deviceId: string;
-}
-
-export interface UnlinkDeviceMessage {
-  type: 'unlink_device';
-  deviceId: string;
-}
-
-export interface RequestDeviceInfoMessage {
-  type: 'request_device_info';
-  deviceId: string;
-}
-
-export interface ControlDigitalOutputMessage {
-  type: 'control_digital_output';
-  deviceId: string;
-  outputId: number;
-  state: boolean;
-}
-
-export interface LinkDeviceByCodeMessage {
-  type: 'link_device_by_code';
-  code: string;
-}
-
-export type ClientMessage =
-  | LinkDeviceMessage
-  | UnlinkDeviceMessage
-  | RequestDeviceInfoMessage
-  | ControlDigitalOutputMessage
-  | LinkDeviceByCodeMessage;
-
-// Configuración del WebSocket
-export const WEBSOCKET_CONFIG = {
-  reconnectInterval: 5000, // 5 segundos
-  maxReconnectAttempts: 10,
-} as const;

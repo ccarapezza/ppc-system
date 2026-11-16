@@ -1,13 +1,13 @@
 'use client';
 
-import { useDeviceWebSocket } from '@/hooks/useDeviceWebSocket';
-import { useUser } from '@clerk/nextjs';
+import { useDevices } from '@/contexts/DeviceContext';
+import { useAuth } from 'react-oidc-context';
 
 export const ConnectionStatus: React.FC = () => {
-  const { isConnected, error } = useDeviceWebSocket();
-  const { user } = useUser();
+  const { isConnected, error } = useDevices();
+  const auth = useAuth();
 
-  if (!user) return null;
+  if (!auth.isAuthenticated) return null;
 
   return (
     <div className="fixed bottom-4 right-4 z-50">
@@ -24,7 +24,7 @@ export const ConnectionStatus: React.FC = () => {
           }`}
         />
         <span className="text-sm font-medium">
-          {isConnected ? 'Conectado al servidor MQTT' : 'Desconectado'}
+          {isConnected ? 'Conectado a la nube' : 'Desconectado'}
         </span>
         {error && (
           <span className="text-xs text-red-600 ml-2">({error})</span>

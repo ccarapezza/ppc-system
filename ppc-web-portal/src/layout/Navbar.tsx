@@ -1,8 +1,8 @@
 'use client';
 import { FontAwesomeIcon } from "@/components/FontAwesomeIcon";
 import IconButton from "@/components/IconButton";
-import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/nextjs";
 import { useEffect, useRef } from "react";
+import { useAuth } from "react-oidc-context";
 
 const MENU = [
     { name: 'Dispositivos', link: '/devices' },
@@ -12,6 +12,8 @@ const MENU = [
 ];
 
 const Navbar = () => {
+    const auth = useAuth();
+    const userName = auth.user?.profile.given_name ?? auth.user?.profile.email;
     //const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
     const profileMenuRef = useRef<HTMLDivElement | null>(null);
     const profileButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -84,12 +86,25 @@ const Navbar = () => {
                         <div className='flex items-center gap-6'>
                             {/** <ThemeSwitchButtons/> */}
                             <IconButton icon="bell" indicator={3}/>
-                            <SignedOut>
-                                <SignInButton />
-                            </SignedOut>
-                            <SignedIn>
-                                <UserButton />
-                            </SignedIn>
+                            {auth.isAuthenticated ? (
+                                <div className="flex items-center gap-3 text-sm text-white">
+                                    <span className="hidden sm:inline">{userName}</span>
+                                    <button
+                                        onClick={() => auth.signoutRedirect()}
+                                        className="rounded-md bg-white/15 px-3 py-1.5 font-medium hover:bg-white/25"
+                                    >
+                                        Salir
+                                    </button>
+                                </div>
+                            ) : (
+                                <button
+                                    onClick={() => auth.signinRedirect()}
+                                    disabled={auth.isLoading}
+                                    className="rounded-md bg-white/15 px-3 py-1.5 text-sm font-medium text-white hover:bg-white/25 disabled:opacity-50"
+                                >
+                                    Ingresar
+                                </button>
+                            )}
                         </div>
                     </div>
                 </div>

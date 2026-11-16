@@ -5,6 +5,8 @@ import type { DigitalOutput, Alarm } from '@/types/mqtt';
 interface TimerPanelProps {
   digitalOutputs?: DigitalOutput[];
   alarms?: Alarm[];
+  // Salidas con una orden enviada que la placa todavía no confirmó
+  pendingOutputIds?: ReadonlySet<number>;
   onOutputToggle: (outputId: number, currentState: boolean) => void;
 }
 
@@ -12,7 +14,7 @@ const formatAlarmTime = (hour: number, minute: number) => {
   return `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
 };
 
-export const TimerPanel: React.FC<TimerPanelProps> = ({ digitalOutputs, alarms, onOutputToggle }) => {
+export const TimerPanel: React.FC<TimerPanelProps> = ({ digitalOutputs, alarms, pendingOutputIds, onOutputToggle }) => {
   return (
     <>
       {/* Digital Outputs */}
@@ -22,14 +24,18 @@ export const TimerPanel: React.FC<TimerPanelProps> = ({ digitalOutputs, alarms, 
             Salidas Digitales
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {digitalOutputs.map((output) => (
+            {digitalOutputs.map((output) => {
+              const pending = pendingOutputIds?.has(output.id) ?? false;
+              return (
               <div
                 key={output.id}
                 className="bg-white rounded-lg border p-4 flex items-center justify-between"
               >
                 <div>
                   <div className="font-medium">Salida {output.id}</div>
-                  <div className="text-sm text-gray-500">Pin {output.pin}</div>
+                  {output.pin !== undefined && (
+                    <div className="text-sm text-gray-500">Pin {output.pin}</div>
+                  )}
                 </div>
                 <div className="flex items-center space-x-2">
                   <span
@@ -43,17 +49,22 @@ export const TimerPanel: React.FC<TimerPanelProps> = ({ digitalOutputs, alarms, 
                   </span>
                   <button
                     onClick={() => onOutputToggle(output.id, output.state)}
-                    className={`px-3 py-1 rounded text-sm font-medium transition-colors ${
-                      output.state
-                        ? 'bg-red-600 text-white hover:bg-red-700'
-                        : 'bg-green-600 text-white hover:bg-green-700'
+                    disabled={pending}
+                    aria-busy={pending}
+                    className={`min-w-24 px-3 py-1 rounded text-sm font-medium transition-colors disabled:cursor-wait ${
+                      pending
+                        ? 'bg-gray-300 text-gray-700'
+                        : output.state
+                          ? 'bg-red-600 text-white hover:bg-red-700'
+                          : 'bg-green-600 text-white hover:bg-green-700'
                     }`}
                   >
-                    {output.state ? 'Apagar' : 'Encender'}
+                    {pending ? 'Enviando…' : output.state ? 'Apagar' : 'Encender'}
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

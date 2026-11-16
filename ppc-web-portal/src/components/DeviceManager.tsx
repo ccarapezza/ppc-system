@@ -1,7 +1,7 @@
 'use client';
 
-import { useDeviceWebSocket } from '@/hooks/useDeviceWebSocket';
-import { useUser } from '@clerk/nextjs';
+import { useDevices } from '@/contexts/DeviceContext';
+import { useAuth } from 'react-oidc-context';
 import { useState } from 'react';
 import type { Device, DeviceType } from '@/types/mqtt';
 import { DeviceDetail } from './DeviceDetail';
@@ -157,19 +157,22 @@ const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLink, onUnlink, onVie
 };
 
 export const DeviceManager: React.FC = () => {
-  const { user } = useUser();
-  const { devices, isConnected, error, linkDeviceByCode, unlinkDevice } = useDeviceWebSocket();
-  const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
+  const auth = useAuth();
+  const userId = auth.user?.profile.sub;
+  const { devices, isConnected, error, linkDeviceByCode, unlinkDevice } = useDevices();
+  // Se guarda el id y no el objeto, para mostrar siempre los datos más nuevos
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+  const selectedDevice = devices.find((d) => d.device_id === selectedDeviceId) ?? null;
   const [showLinkModal, setShowLinkModal] = useState(false);
   const [linkCode, setLinkCode] = useState('');
   const [linkLoading, setLinkLoading] = useState(false);
 
   const handleViewDetails = (device: Device) => {
-    setSelectedDevice(device);
+    setSelectedDeviceId(device.device_id);
   };
 
   const handleCloseDetails = () => {
-    setSelectedDevice(null);
+    setSelectedDeviceId(null);
   };
 
   const handleLinkByCode = () => {
@@ -189,10 +192,25 @@ export const DeviceManager: React.FC = () => {
     online: devices.filter(d => d.is_online).length,
   };
 
-  if (!user) {
+  if (auth.isLoading) {
     return (
       <div className="text-center py-8">
-        <p className="text-gray-500">Debes iniciar sesión para ver los dispositivos</p>
+        <p className="text-gray-500">Cargando sesión...</p>
+      </div>
+    );
+  }
+
+  if (!auth.isAuthenticated) {
+    return (
+      <div className="text-center py-8 space-y-4">
+        <p className="text-gray-500">Ingresá para ver tus dispositivos</p>
+        {auth.error && <p className="text-sm text-red-600">No se pudo iniciar sesión: {auth.error.message}</p>}
+        <button
+          onClick={() => auth.signinRedirect()}
+          className="bg-blue-600 text-white px-6 py-2 rounded-md hover:bg-blue-700 transition-colors"
+        >
+          Ingresar
+        </button>
       </div>
     );
   }
@@ -270,7 +288,7 @@ export const DeviceManager: React.FC = () => {
               onLink={() => {}}
               onUnlink={unlinkDevice}
               onViewDetails={handleViewDetails}
-              currentUserId={user.id}
+              currentUserId={userId}
             />
           ))}
         </div>
