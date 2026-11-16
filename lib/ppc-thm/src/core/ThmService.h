@@ -15,6 +15,10 @@ public:
     // Called from loop — reads sensor if interval elapsed
     void tick();
 
+    // Reads the sensor right away and restarts the interval (used at boot, so
+    // the readings are valid before the first interval elapses)
+    void readNow();
+
     // Current readings
     float    temperature() const { return _temperature; }
     float    humidity()    const { return _humidity; }

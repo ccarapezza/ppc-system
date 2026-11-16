@@ -12,9 +12,12 @@ ThmService::ThmService(SensorPort& sensor, unsigned long readIntervalMs)
 {}
 
 void ThmService::tick() {
-    unsigned long now = millis();
-    if (now - _lastReadTime < _readInterval) return;
-    _lastReadTime = now;
+    if (millis() - _lastReadTime < _readInterval) return;
+    readNow();
+}
+
+void ThmService::readNow() {
+    _lastReadTime = millis();
 
     if (_sensor.read() && _sensor.isValid()) {
         _temperature = _sensor.getTemperature();

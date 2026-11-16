@@ -8,8 +8,9 @@ class Dht22Sensor : public SensorPort {
 public:
     explicit Dht22Sensor(uint8_t pin);
 
-    void    begin();
-    uint8_t getPin() const { return _pin; }
+    void begin() override;
+    int  getPin() const override { return _pin; }
+    unsigned long warmupMs() const override { return 2000; }  // el DHT22 necesita 2 s tras encender
 
     bool  read() override;
     float getTemperature() const override;

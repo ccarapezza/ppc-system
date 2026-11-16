@@ -12,7 +12,11 @@ class AsyncWebServer;
 
 class ThmModule : public Module {
 public:
+    // DHT22 en el pin indicado (las placas reales)
     ThmModule(uint8_t dhtPin, MqttClient& mqtt, Log& log, const char* deviceId);
+    // Cualquier otro sensor que implemente SensorPort (p. ej. SimulatedSensor)
+    ThmModule(SensorPort& sensor, MqttClient& mqtt, Log& log, const char* deviceId);
+    ~ThmModule() override;
 
     const char* getName() const override { return "thm"; }
     void setup() override;
@@ -24,7 +28,8 @@ public:
     void publishDeviceInfo() override;
 
 private:
-    Dht22Sensor      _sensor;
+    Dht22Sensor*     _ownedSensor;  // sólo con el constructor por pin; si no, nullptr
+    SensorPort&      _sensor;
     ThmService       _service;
     ThmMqttAdapter   _mqttAdapter;
     Log&             _log;

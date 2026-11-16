@@ -10,7 +10,8 @@ const char* ThmModule::_spaRoutes[] = { "/thm" };
 
 ThmModule::ThmModule(uint8_t dhtPin, MqttClient& mqtt, Log& log,
                      const char* deviceId)
-    : _sensor(dhtPin)
+    : _ownedSensor(new Dht22Sensor(dhtPin))
+    , _sensor(*_ownedSensor)
     , _service(_sensor)
     , _mqttAdapter(_service, mqtt, log, deviceId)
     , _log(log)
@@ -19,19 +20,40 @@ ThmModule::ThmModule(uint8_t dhtPin, MqttClient& mqtt, Log& log,
     , _lastLogTime(0)
 {}
 
+ThmModule::ThmModule(SensorPort& sensor, MqttClient& mqtt, Log& log,
+                     const char* deviceId)
+    : _ownedSensor(nullptr)
+    , _sensor(sensor)
+    , _service(_sensor)
+    , _mqttAdapter(_service, mqtt, log, deviceId)
+    , _log(log)
+    , _lastSensorOk(false)
+    , _pinLogged(false)
+    , _lastLogTime(0)
+{}
+
+ThmModule::~ThmModule() {
+    delete _ownedSensor;
+}
+
 void ThmModule::setup() {
     _sensor.begin();
-    _log.logf(LOG_INFO, "[THM] DHT22 sensor initialized on pin %d", _sensor.getPin());
+    if (_sensor.getPin() >= 0) {
+        _log.logf(LOG_INFO, "[THM] Sensor initialized on GPIO%d", _sensor.getPin());
+    } else {
+        _log.log(LOG_INFO, "[THM] Simulated sensor (no hardware)");
+    }
 
-    // Try an initial read to verify the sensor is connected
-    delay(2000); // DHT22 needs 2s after power-on
-    if (_sensor.read() && _sensor.isValid()) {
-        _log.logf(LOG_INFO, "[THM] Initial read OK: %.1f C, %.1f %%",
-                  _sensor.getTemperature(), _sensor.getHumidity());
-        _lastSensorOk = true;
+    // Initial read through the service, so the published values are real from
+    // the start (otherwise they stay at 0 until the first read interval)
+    delay(_sensor.warmupMs());
+    _service.readNow();
+    _lastSensorOk = _service.sensorOk();
+    if (_lastSensorOk) {
+        _log.logf(LOG_INFO, "[THM] Initial read OK: %.1f C, %.1f %%, VPD %.2f kPa",
+                  _service.temperature(), _service.humidity(), _service.vpd());
     } else {
         _log.log(LOG_ERR, "[THM] Initial read FAILED - check wiring (DATA->D2, VCC->3.3V, GND)");
-        _lastSensorOk = false;
     }
 }
 
@@ -43,7 +65,11 @@ void ThmModule::loop() {
 
     // Log pin info once (deferred to loop so WiFi/syslog is ready)
     if (!_pinLogged) {
-        _log.logf(LOG_INFO, "[THM] Using DHT22 on GPIO%d", _sensor.getPin());
+        if (_sensor.getPin() >= 0) {
+            _log.logf(LOG_INFO, "[THM] Using DHT22 on GPIO%d", _sensor.getPin());
+        } else {
+            _log.log(LOG_INFO, "[THM] Using simulated sensor");
+        }
         _pinLogged = true;
     }
 
@@ -53,8 +79,7 @@ void ThmModule::loop() {
                   _service.temperature(), _service.humidity(), _service.vpd());
         _lastLogTime = now;
     } else if (ok && (now - _lastLogTime >= SENSOR_LOG_INTERVAL)) {
-        _log.logf(LOG_INFO, "[THM][GPIO%d] %.1f C, %.1f %%, VPD %.2f kPa (%s)",
-                  _sensor.getPin(),
+        _log.logf(LOG_INFO, "[THM] %.1f C, %.1f %%, VPD %.2f kPa (%s)",
                   _service.temperature(), _service.humidity(), _service.vpd(),
                   VpdCalculator::stageName(_service.vpdStage()));
         _lastLogTime = now;
