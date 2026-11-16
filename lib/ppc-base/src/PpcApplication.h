@@ -31,6 +31,9 @@ public:
     const String& deviceId() const { return _deviceId; }
 
 private:
+    void publishPeriodically();
+    void publishDiagnostics();
+
     String      _deviceId;
     const char* _deviceName;
     const char* _deviceType;

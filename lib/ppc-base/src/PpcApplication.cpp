@@ -9,6 +9,23 @@
 #include "ArduinoJson.h"
 #include "core/Runtime.h"
 
+// Broker MQTT. Se puede cambiar al compilar sin tocar el código, p. ej. para
+// una PoC local: PPC_MQTT_HOST=<IP de la PC> pio run -e ppc-sim
+// (si la variable queda vacía se usa el host por defecto).
+#ifndef PPC_MQTT_HOST
+#define PPC_MQTT_HOST ""
+#endif
+#ifndef PPC_MQTT_PORT
+#define PPC_MQTT_PORT 1883
+#endif
+static const char* const DEFAULT_MQTT_HOST = "mqtt.cc-lab.space";
+
+// Cada cuánto se publican las lecturas (devices/{id}/info) sin que nadie las
+// pida. Sin esto no hay histórico ni reglas en la nube. 0 = sólo a pedido.
+#ifndef PPC_PUBLISH_INTERVAL_MS
+#define PPC_PUBLISH_INTERVAL_MS 60000UL
+#endif
+
 // Platform globals (ppc-base files reference these via extern declarations)
 PpcConnection ppcConnection;
 Log logger("192.168.0.214", 5140, "syslog", "esp8266", 115200);
@@ -37,7 +54,9 @@ void PpcApplication::init() {
     _deviceId.replace(":", "");
     ::logger.logf(LOG_INFO, "Device ID: %s", _deviceId.c_str());
 
-    mqttClient.begin("mqtt.cc-lab.space", 1883, &ppcConnection);
+    const char* mqttHost = (sizeof(PPC_MQTT_HOST) > 1) ? PPC_MQTT_HOST : DEFAULT_MQTT_HOST;
+    ::logger.logf(LOG_INFO, "MQTT broker: %s:%d", mqttHost, PPC_MQTT_PORT);
+    mqttClient.begin(mqttHost, PPC_MQTT_PORT, &ppcConnection);
     mqttClient.setDeviceInfo(_deviceId, String(_deviceName));
     mqttClient.setDeviceType(String(_deviceType));
 }
@@ -85,6 +104,7 @@ void PpcApplication::start() {
                            + "\",\"device_id\":\"" + _deviceId + "\"}";
             mqttClient.publish(("devices/" + _deviceId + "/info").c_str(), payload.c_str());
         }
+        publishDiagnostics();
     });
 
     // Register module HTTP routes
@@ -127,4 +147,28 @@ void PpcApplication::loop() {
     loopServer();
     runtime.loopAll();
     mqttClient.loop();
+    publishPeriodically();
+}
+
+// Publica las lecturas apenas conecta y después cada PPC_PUBLISH_INTERVAL_MS
+void PpcApplication::publishPeriodically() {
+    static bool wasConnected = false;
+    static unsigned long lastPublish = 0;
+    bool connected = mqttClient.isConnected();
+    if (connected && PPC_PUBLISH_INTERVAL_MS > 0) {
+        unsigned long now = millis();
+        if (!wasConnected || now - lastPublish >= PPC_PUBLISH_INTERVAL_MS) {
+            lastPublish = now;
+            mqttClient.publishDeviceInfo();
+        }
+    }
+    wasConnected = connected;
+}
+
+// Estado de la placa, útil para soporte: señal Wi-Fi, memoria libre y uptime
+void PpcApplication::publishDiagnostics() {
+    String payload = "{\"rssi\":" + String(WiFi.RSSI())
+                   + ",\"freeHeap\":" + String(ESP.getFreeHeap())
+                   + ",\"uptime\":" + String(millis() / 1000) + "}";
+    mqttClient.publish(("devices/" + _deviceId + "/info").c_str(), payload.c_str());
 }
