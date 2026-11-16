@@ -36,6 +36,7 @@ WEBAPP_MAP = {
     "ppc-full":  "web-vite-full",
     "ppc-board": "web-vite-full",
     "ppc-pcf-test": "web-vite-timer",
+    "ppc-sim":   "web-vite-full",
 }
 
 project_dir = env["PROJECT_DIR"]
