@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PPC en un VPS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Plan: un color por tipo de servicio (cajas e íconos), un color por tipo de tráfico (flechas).
+   "Propio" y "contenedor Docker" son marcas aparte, no colores. Neutros grises con leve sesgo verde. */
+:root {
+  --bg: #f4f6f4;
+  --surface: #ffffff;
+  --ink: #18211d;
+  --muted: #5a6761;
+  --line: #d3dbd6;
+  --cf: #c2410c;    --cf-soft: #fdeee3;
+  --net: #2563eb;   --net-soft: #e6eefe;
+  --id: #7c3aed;    --id-soft: #f1eafe;
+  --iot: #0f766e;   --iot-soft: #ddf3ef;
+  --app: #be185d;   --app-soft: #fce8f1;
+  --data: #b45309;  --data-soft: #fcf0dd;
+  --ext: #475569;   --ext-soft: #eef1f5;
+  --dev: #4d7c0f;   --dev-soft: #edf5dd;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --sans: "IBM Plex Sans", "Segoe UI", Roboto, Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101513; --surface: #18201c; --ink: #e2eae6; --muted: #97a59e; --line: #2c3631;
+    --cf: #fb923c;   --cf-soft: #3a2414;
+    --net: #60a5fa;  --net-soft: #162642;
+    --id: #a78bfa;   --id-soft: #261d42;
+    --iot: #2dd4bf;  --iot-soft: #0e2f2b;
+    --app: #f472b6;  --app-soft: #3b1630;
+    --data: #fbbf24; --data-soft: #382a0d;
+    --ext: #94a3b8;  --ext-soft: #222a33;
+    --dev: #a3e635;  --dev-soft: #24320f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101513; --surface: #18201c; --ink: #e2eae6; --muted: #97a59e; --line: #2c3631;
+  --cf: #fb923c;   --cf-soft: #3a2414;
+  --net: #60a5fa;  --net-soft: #162642;
+  --id: #a78bfa;   --id-soft: #261d42;
+  --iot: #2dd4bf;  --iot-soft: #0e2f2b;
+  --app: #f472b6;  --app-soft: #3b1630;
+  --data: #fbbf24; --data-soft: #382a0d;
+  --ext: #94a3b8;  --ext-soft: #222a33;
+  --dev: #a3e635;  --dev-soft: #24320f;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.6; }
+main { max-width: 1540px; margin: 0 auto; padding: 40px 20px 80px; }
+.prose { max-width: 72ch; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.2; text-wrap: balance; margin: 0; }
+h1 { font-size: 2.1rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.45rem; margin-top: 52px; padding-top: 20px; border-top: 1px solid var(--line); }
+p, ul { margin: 12px 0; }
+li { margin: 5px 0; }
+code { font-family: var(--mono); font-size: 0.88em; background: var(--ext-soft); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+a { color: var(--net); }
+a:focus-visible { outline: 2px solid var(--net); outline-offset: 2px; }
+.meta { color: var(--muted); font-size: 0.92rem; margin-top: 8px; }
+.lede { font-size: 1.08rem; }
+
+figure { margin: 28px 0 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+.scroll { overflow-x: auto; }
+figure > .scroll > svg { display: block; width: 100%; min-width: 1320px; height: auto; color: var(--ink); }
+figcaption { margin-top: 12px; font-size: 0.9rem; color: var(--muted); max-width: 95ch; }
+
+/* ── diagrama ── */
+.dg text { font-family: var(--sans); font-size: 13px; fill: currentColor; }
+.dg text.t { font-weight: 600; font-size: 15.5px; }
+.dg text.m { font-family: var(--mono); font-size: 12px; }
+.dg text.s { fill: var(--muted); font-size: 12.5px; }
+.dg text.h { font-size: 12.5px; font-weight: 700; letter-spacing: 0.07em; fill: var(--muted); }
+.dg .card { stroke-width: 1.6; }
+.dg .ghost { fill: none !important; stroke-dasharray: 5 4; }
+.dg .ico { color: var(--surface); }
+.dg .badge { color: var(--muted); }
+.dg .pill { fill: var(--ink); }
+.dg text.pilltx { fill: var(--surface); font-size: 10.5px; font-weight: 600; }
+.dg .zone { fill: none; stroke-dasharray: 8 5; stroke-width: 1.3; }
+.dg .netzone { fill: none; stroke: var(--muted); stroke-dasharray: 3 4; stroke-width: 1; }
+.dg .halo { fill: none; stroke: var(--surface); stroke-width: 9; }
+
+/* tipos de servicio: caja suave + borde + punto del ícono */
+.dg .c-cf   { fill: var(--cf-soft);   stroke: var(--cf); }
+.dg .c-net  { fill: var(--net-soft);  stroke: var(--net); }
+.dg .c-id   { fill: var(--id-soft);   stroke: var(--id); }
+.dg .c-iot  { fill: var(--iot-soft);  stroke: var(--iot); }
+.dg .c-app  { fill: var(--app-soft);  stroke: var(--app); }
+.dg .c-data { fill: var(--data-soft); stroke: var(--data); }
+.dg .c-ext  { fill: var(--ext-soft);  stroke: var(--ext); }
+.dg .c-dev  { fill: var(--dev-soft);  stroke: var(--dev); }
+.dg .zone.c-cf { fill: none; }
+/* zonas: nube global, casa del cliente, cualquier lugar; paneles (Cloudflare, VPS) en blanco encima */
+.dg .z { stroke-width: 1.5; stroke-dasharray: 9 6; }
+.dg .z-any   { fill: var(--ext-soft); fill-opacity: .6;  stroke: var(--ext); }
+.dg .z-home  { fill: var(--dev-soft); fill-opacity: .75; stroke: var(--dev); }
+.dg .z-cloud { fill: var(--net-soft); fill-opacity: .45; stroke: var(--net); }
+.dg .zone.z-panel { fill: var(--surface); fill-opacity: .88; stroke: var(--ext); }
+.dg .zone.z-panel.c-cf { stroke: var(--cf); }
+.dg .zi-ext { color: var(--ext); } .dg .zi-dev { color: var(--dev); } .dg .zi-net { color: var(--net); }
+.dg .lblbg { fill: var(--surface); }
+.dg rect.tile { fill: #ffffff; stroke-width: 1.6; }
+.dg .dot { stroke: none; }
+.dg .dot.c-cf { fill: var(--cf); }   .dg .dot.c-net { fill: var(--net); }
+.dg .dot.c-id { fill: var(--id); }   .dg .dot.c-iot { fill: var(--iot); }
+.dg .dot.c-app { fill: var(--app); } .dg .dot.c-data { fill: var(--data); }
+.dg .dot.c-ext { fill: var(--ext); } .dg .dot.c-dev { fill: var(--dev); }
+.dg text.k-cf { fill: var(--cf); }   .dg text.k-net { fill: var(--net); }
+.dg text.k-id { fill: var(--id); }   .dg text.k-iot { fill: var(--iot); }
+.dg text.k-data { fill: var(--data); } .dg text.k-ext { fill: var(--ext); }
+.dg text.k-dev { fill: var(--dev); } .dg text.b { font-weight: 600; }
+
+/* tipos de tráfico */
+.dg .f { fill: none; stroke-width: 1.6; }
+.dg .f-web  { stroke: var(--net); }
+.dg .f-mqtt { stroke: var(--iot); stroke-width: 3; }
+.dg .f-id   { stroke: var(--id); }
+.dg .f-db   { stroke: var(--data); }
+.dg .f-mail { stroke: var(--ext); stroke-dasharray: 6 4; }
+.dg .f-bak  { stroke: var(--data); stroke-dasharray: 6 4; }
+.dg .f-local { stroke: var(--dev); stroke-width: 2.4; }
+.dg .hd-local { fill: var(--dev); }
+.dg .hd-web { fill: var(--net); }  .dg .hd-mqtt { fill: var(--iot); }
+.dg .hd-id { fill: var(--id); }    .dg .hd-db { fill: var(--data); }
+.dg .hd-mail { fill: var(--ext); }
+
+/* ── leyenda ── */
+.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 16px; }
+.legend .grp { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+.legend .ttl { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.legend ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.86rem; }
+.legend li { display: inline-flex; align-items: center; gap: 7px; margin: 0; }
+.sw { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+.sw.c-cf { background: var(--cf); } .sw.c-net { background: var(--net); } .sw.c-id { background: var(--id); }
+.sw.c-iot { background: var(--iot); } .sw.c-app { background: var(--app); } .sw.c-data { background: var(--data); }
+.sw.c-ext { background: var(--ext); } .sw.c-dev { background: var(--dev); }
+.legend svg { width: 34px; height: 12px; flex: none; }
+.zs { width: 24px; height: 14px; border-radius: 4px; border: 1.5px dashed; display: inline-block; }
+.zs.z-cloud { background: var(--net-soft); border-color: var(--net); }
+.zs.z-home { background: var(--dev-soft); border-color: var(--dev); }
+.zs.z-any { background: var(--ext-soft); border-color: var(--ext); }
+.legend .mark { font-size: 0.7rem; font-weight: 600; background: var(--ink); color: var(--surface); border-radius: 999px; padding: 0 7px; }
+
+/* ── tablas ── */
+.tablewrap { overflow-x: auto; margin: 16px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; background: var(--bg); }
+tr:last-child td { border-bottom: none; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+td code { white-space: nowrap; }
+.tag { display: inline-block; font-size: 0.74rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.tag.c-cf { background: var(--cf-soft); color: var(--cf); }   .tag.c-net { background: var(--net-soft); color: var(--net); }
+.tag.c-id { background: var(--id-soft); color: var(--id); }   .tag.c-iot { background: var(--iot-soft); color: var(--iot); }
+.tag.c-app { background: var(--app-soft); color: var(--app); } .tag.c-data { background: var(--data-soft); color: var(--data); }
+.tag.c-ext { background: var(--ext-soft); color: var(--ext); }
+.tag.own { background: var(--ink); color: var(--surface); }
+.note { font-size: 0.9rem; color: var(--muted); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; }
+.panel h3 { font-size: 1.02rem; }
+.panel ul { padding-left: 18px; font-size: 0.94rem; }
+footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+@media (max-width: 480px) { h1 { font-size: 1.6rem; } main { padding: 24px 16px 60px; } }
+</style>
+</head>
+<body>
+<main>
+
+<header class="prose">
+  <h1>PPC en un VPS: todos los contenedores</h1>
+  <p class="meta">Arquitectura objetivo (opción B, firmware nativo con OpenRemote). Borrador del 14 nov 2026, basado en la PoC local de OpenRemote 1.34.0.</p>
+  <p class="lede">Un solo VPS con Docker Compose y Cloudflare adelante. Todo el tráfico web entra por un túnel, sin puertos HTTP abiertos. Lo único que llega directo al VPS es MQTT de las placas, cifrado y con un usuario por placa.</p>
+</header>
+
+<figure>
+  <div class="scroll">
+  <svg class="dg" viewBox="0 0 1480 830" role="img" aria-label="Tres zonas: en la casa del cliente, el celular se conecta localmente al AP de la placa y la placa sale a internet por el router; desde cualquier lugar, el cultivador y el operador entran por la web; en la nube global, Cloudflare recibe el tráfico web y lo pasa por un túnel al VPS, mientras el MQTT de las placas va directo al puerto 8883 del VPS. Adentro del VPS, el proxy reparte hacia keycloak, manager, ppc-portal y hawkbit, que guardan en postgresql; backup copia a R2 y los mails salen por un SMTP externo.">
+    <defs>
+      <!-- íconos (trazo, 24×24) -->
+      <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></symbol>
+      <symbol id="i-headset" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2" width="11" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
+      <symbol id="i-router" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 16.5h.01M10.5 16.5h.01M16 13V8.5"/><path d="M12.5 6.5a5 5 0 0 1 7 0M14.3 8.3a2.5 2.5 0 0 1 3.4 0"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></symbol>
+      <symbol id="i-chip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="10" y="10" width="4" height="4"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 19h10a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.6 1.5A3.8 3.8 0 0 0 7 19z"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></symbol>
+      <symbol id="i-bucket" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></symbol>
+      <symbol id="i-tunnel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20v-8a9 9 0 0 1 18 0v8"/><path d="M8 20v-7a4 4 0 0 1 8 0v7"/><path d="M2 20h20"/></symbol>
+      <symbol id="i-split" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h7"/><path d="M9 12l5-6h7M9 12h12M9 12l5 6h7"/><path d="M19 4l2 2-2 2M19 10l2 2-2 2M19 16l2 2-2 2"/></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8L20 3M16 7l3 3M13.5 9.5l2 2"/></symbol>
+      <symbol id="i-nodes" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M6.5 6.5l3.4 3.4M17.5 6.5l-3.4 3.4M6.5 17.5l3.4-3.4M17.5 17.5l-3.4-3.4"/></symbol>
+      <symbol id="i-browser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M6.5 6.5h.01M9.5 6.5h.01"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 16v4h16v-4"/></symbol>
+      <symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3 3v5h5"/><path d="M12 7.5V12l3 2"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></symbol>
+      <symbol id="i-wall" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 10h18M3 15h18M9 5v5M15 10v5M9 15v4"/></symbol>
+      <symbol id="i-cube" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2z"/><path d="M12 12l8.5-4.8M12 12v9.5M12 12L3.5 7.2"/></symbol>
+
+      <!-- logos reales (Simple Icons CC0, OpenRemote, Eclipse hawkBit), sanitizados -->
+      <symbol id="l-debian" viewBox="0 0 24 24"><path fill="#A81D33" d="M13.88 12.685c-.4 0 .08.2.601.28.14-.1.27-.22.39-.33a3.001 3.001 0 01-.99.05m2.14-.53c.23-.33.4-.69.47-1.06-.06.27-.2.5-.33.73-.75.47-.07-.27 0-.56-.8 1.01-.11.6-.14.89m.781-2.05c.05-.721-.14-.501-.2-.221.07.04.13.5.2.22M12.38.31c.2.04.45.07.42.12.23-.05.28-.1-.43-.12m.43.12l-.15.03.14-.01V.43m6.633 9.944c.02.64-.2.95-.38 1.5l-.35.181c-.28.54.03.35-.17.78-.44.39-1.34 1.22-1.62 1.301-.201 0 .14-.25.19-.34-.591.4-.481.6-1.371.85l-.03-.06c-2.221 1.04-5.303-1.02-5.253-3.842-.03.17-.07.13-.12.2a3.551 3.552 0 012.001-3.501 3.361 3.362 0 013.732.48 3.341 3.342 0 00-2.721-1.3c-1.18.01-2.281.76-2.651 1.57-.6.38-.67 1.47-.93 1.661-.361 2.601.66 3.722 2.38 5.042.27.19.08.21.12.35a4.702 4.702 0 01-1.53-1.16c.23.33.47.66.8.91-.55-.18-1.27-1.3-1.48-1.35.93 1.66 3.78 2.921 5.261 2.3a6.203 6.203 0 01-2.33-.28c-.33-.16-.77-.51-.7-.57a5.802 5.803 0 005.902-.84c.44-.35.93-.94 1.07-.95-.2.32.04.16-.12.44.44-.72-.2-.3.46-1.24l.24.33c-.09-.6.74-1.321.66-2.262.19-.3.2.3 0 .97.29-.74.08-.85.15-1.46.08.2.18.42.23.63-.18-.7.2-1.2.28-1.6-.09-.05-.28.3-.32-.53 0-.37.1-.2.14-.28-.08-.05-.26-.32-.38-.861.08-.13.22.33.34.34-.08-.42-.2-.75-.2-1.08-.34-.68-.12.1-.4-.3-.34-1.091.3-.25.34-.74.54.77.84 1.96.981 2.46-.1-.6-.28-1.2-.49-1.76.16.07-.26-1.241.21-.37A7.823 7.824 0 0017.702 1.6c.18.17.42.39.33.42-.75-.45-.62-.48-.73-.67-.61-.25-.65.02-1.06 0C15.082.73 14.862.8 13.8.4l.05.23c-.77-.25-.9.1-1.73 0-.05-.04.27-.14.53-.18-.741.1-.701-.14-1.431.03.17-.13.36-.21.55-.32-.6.04-1.44.35-1.18.07C9.6.68 7.847 1.3 6.867 2.22L6.838 2c-.45.54-1.96 1.611-2.08 2.311l-.131.03c-.23.4-.38.85-.57 1.261-.3.52-.45.2-.4.28-.6 1.22-.9 2.251-1.16 3.102.18.27 0 1.65.07 2.76-.3 5.463 3.84 10.776 8.363 12.006.67.23 1.65.23 2.49.25-.99-.28-1.12-.15-2.08-.49-.7-.32-.85-.7-1.34-1.13l.2.35c-.971-.34-.57-.42-1.361-.67l.21-.27c-.31-.03-.83-.53-.97-.81l-.34.01c-.41-.501-.63-.871-.61-1.161l-.111.2c-.13-.21-1.52-1.901-.8-1.511-.13-.12-.31-.2-.5-.55l.14-.17c-.35-.44-.64-1.02-.62-1.2.2.24.32.3.45.33-.88-2.172-.93-.12-1.601-2.202l.15-.02c-.1-.16-.18-.34-.26-.51l.06-.6c-.63-.74-.18-3.102-.09-4.402.07-.54.53-1.1.88-1.981l-.21-.04c.4-.71 2.341-2.872 3.241-2.761.43-.55-.09 0-.18-.14.96-.991 1.26-.7 1.901-.88.7-.401-.6.16-.27-.151 1.2-.3.85-.7 2.421-.85.16.1-.39.14-.52.26 1-.49 3.151-.37 4.562.27 1.63.77 3.461 3.011 3.531 5.132l.08.02c-.04.85.13 1.821-.17 2.711l.2-.42M9.54 13.236l-.05.28c.26.35.47.73.8 1.01-.24-.47-.42-.66-.75-1.3m.62-.02c-.14-.15-.22-.34-.31-.52.08.32.26.6.43.88l-.12-.36m10.945-2.382l-.07.15c-.1.76-.34 1.511-.69 2.212.4-.73.65-1.541.75-2.362M12.45.12c.27-.1.66-.05.95-.12-.37.03-.74.05-1.1.1l.15.02M3.006 5.142c.07.57-.43.8.11.42.3-.66-.11-.18-.1-.42m-.64 2.661c.12-.39.15-.62.2-.84-.35.44-.17.53-.2.83"/></symbol>
+      <symbol id="l-docker" viewBox="0 0 24 24"><path fill="#2496ED" d="M13.983 11.078h2.119a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.119a.185.185 0 00-.185.185v1.888c0 .102.083.185.185.185m-2.954-5.43h2.118a.186.186 0 00.186-.186V3.574a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m0 2.716h2.118a.187.187 0 00.186-.186V6.29a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.887c0 .102.082.185.185.186m-2.93 0h2.12a.186.186 0 00.184-.186V6.29a.185.185 0 00-.185-.185H8.1a.185.185 0 00-.185.185v1.887c0 .102.083.185.185.186m-2.964 0h2.119a.186.186 0 00.185-.186V6.29a.185.185 0 00-.185-.185H5.136a.186.186 0 00-.186.185v1.887c0 .102.084.185.186.186m5.893 2.715h2.118a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m-2.93 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.083.185.185.185m-2.964 0h2.119a.185.185 0 00.185-.185V9.006a.185.185 0 00-.184-.186h-2.12a.186.186 0 00-.186.186v1.887c0 .102.084.185.186.185m-2.92 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.082.185.185.185M23.763 9.89c-.065-.051-.672-.51-1.954-.51-.338.001-.676.03-1.01.087-.248-1.7-1.653-2.53-1.716-2.566l-.344-.199-.226.327c-.284.438-.49.922-.612 1.43-.23.97-.09 1.882.403 2.661-.595.332-1.55.413-1.744.42H.751a.751.751 0 00-.75.748 11.376 11.376 0 00.692 4.062c.545 1.428 1.355 2.48 2.41 3.124 1.18.723 3.1 1.137 5.275 1.137.983.003 1.963-.086 2.93-.266a12.248 12.248 0 003.823-1.389c.98-.567 1.86-1.288 2.61-2.136 1.252-1.418 1.998-2.997 2.553-4.4h.221c1.372 0 2.215-.549 2.68-1.009.309-.293.55-.65.707-1.046l.098-.288Z"/></symbol>
+      <symbol id="l-cloudflare" viewBox="0 0 24 24"><path fill="#F38020" d="M16.5088 16.8447c.1475-.5068.0908-.9707-.1553-1.3154-.2246-.3164-.6045-.499-1.0615-.5205l-8.6592-.1123a.1559.1559 0 0 1-.1333-.0713c-.0283-.042-.0351-.0986-.021-.1553.0278-.084.1123-.1484.2036-.1562l8.7359-.1123c1.0351-.0489 2.1601-.8868 2.5537-1.9136l.499-1.3013c.0215-.0561.0293-.1128.0147-.168-.5625-2.5463-2.835-4.4453-5.5499-4.4453-2.5039 0-4.6284 1.6177-5.3876 3.8614-.4927-.3658-1.1187-.5625-1.794-.499-1.2026.119-2.1665 1.083-2.2861 2.2856-.0283.31-.0069.6128.0635.894C1.5683 13.171 0 14.7754 0 16.752c0 .1748.0142.3515.0352.5273.0141.083.0844.1475.1689.1475h15.9814c.0909 0 .1758-.0645.2032-.1553l.12-.4268zm2.7568-5.5634c-.0771 0-.1611 0-.2383.0112-.0566 0-.1054.0415-.127.0976l-.3378 1.1744c-.1475.5068-.0918.9707.1543 1.3164.2256.3164.6055.498 1.0625.5195l1.8437.1133c.0557 0 .1055.0263.1329.0703.0283.043.0351.1074.0214.1562-.0283.084-.1132.1485-.204.1553l-1.921.1123c-1.041.0488-2.1582.8867-2.5527 1.914l-.1406.3585c-.0283.0713.0215.1416.0986.1416h6.5977c.0771 0 .1474-.0489.169-.126.1122-.4082.1757-.837.1757-1.2803 0-2.6025-2.125-4.727-4.7344-4.727"/></symbol>
+      <symbol id="l-keycloak" viewBox="0 0 24 24"><path fill="#4D4D4D" d="m18.742 1.182-12.493.002C4.155 4.784 2.079 8.393 0 12.002c2.071 3.612 4.162 7.214 6.252 10.816l12.49-.004 3.089-5.404h2.158v-.002H24L23.996 6.59h-2.168zM8.327 4.792h2.081l1.04 1.8-3.12 5.413 3.117 5.403-1.035 1.81H8.327a2047.566 2047.566 0 0 0-4.168-7.204C5.547 9.606 6.937 7.2 8.327 4.792Zm6.241 0 2.086.003c1.393 2.405 2.78 4.813 4.166 7.222l-4.167 7.2h-2.08c-.382-.562-1.038-1.808-1.038-1.808l3.123-5.405-3.124-5.413z"/></symbol>
+      <symbol id="l-postgresql" viewBox="0 0 24 24"><path fill="#4169E1" d="M23.5594 14.7228a.5269.5269 0 0 0-.0563-.1191c-.139-.2632-.4768-.3418-1.0074-.2321-1.6533.3411-2.2935.1312-2.5256-.0191 1.342-2.0482 2.445-4.522 3.0411-6.8297.2714-1.0507.7982-3.5237.1222-4.7316a1.5641 1.5641 0 0 0-.1509-.235C21.6931.9086 19.8007.0248 17.5099.0005c-1.4947-.0158-2.7705.3461-3.1161.4794a9.449 9.449 0 0 0-.5159-.0816 8.044 8.044 0 0 0-1.3114-.1278c-1.1822-.0184-2.2038.2642-3.0498.8406-.8573-.3211-4.7888-1.645-7.2219.0788C.9359 2.1526.3086 3.8733.4302 6.3043c.0409.818.5069 3.334 1.2423 5.7436.4598 1.5065.9387 2.7019 1.4334 3.582.553.9942 1.1259 1.5933 1.7143 1.7895.4474.1491 1.1327.1441 1.8581-.7279.8012-.9635 1.5903-1.8258 1.9446-2.2069.4351.2355.9064.3625 1.39.3772a.0569.0569 0 0 0 .0004.0041 11.0312 11.0312 0 0 0-.2472.3054c-.3389.4302-.4094.5197-1.5002.7443-.3102.064-1.1344.2339-1.1464.8115-.0025.1224.0329.2309.0919.3268.2269.4231.9216.6097 1.015.6331 1.3345.3335 2.5044.092 3.3714-.6787-.017 2.231.0775 4.4174.3454 5.0874.2212.5529.7618 1.9045 2.4692 1.9043.2505 0 .5263-.0291.8296-.0941 1.7819-.3821 2.5557-1.1696 2.855-2.9059.1503-.8707.4016-2.8753.5388-4.1012.0169-.0703.0357-.1207.057-.1362.0007-.0005.0697-.0471.4272.0307a.3673.3673 0 0 0 .0443.0068l.2539.0223.0149.001c.8468.0384 1.9114-.1426 2.5312-.4308.6438-.2988 1.8057-1.0323 1.5951-1.6698zM2.371 11.8765c-.7435-2.4358-1.1779-4.8851-1.2123-5.5719-.1086-2.1714.4171-3.6829 1.5623-4.4927 1.8367-1.2986 4.8398-.5408 6.108-.13-.0032.0032-.0066.0061-.0098.0094-2.0238 2.044-1.9758 5.536-1.9708 5.7495-.0002.0823.0066.1989.0162.3593.0348.5873.0996 1.6804-.0735 2.9184-.1609 1.1504.1937 2.2764.9728 3.0892.0806.0841.1648.1631.2518.2374-.3468.3714-1.1004 1.1926-1.9025 2.1576-.5677.6825-.9597.5517-1.0886.5087-.3919-.1307-.813-.5871-1.2381-1.3223-.4796-.839-.9635-2.0317-1.4155-3.5126zm6.0072 5.0871c-.1711-.0428-.3271-.1132-.4322-.1772.0889-.0394.2374-.0902.4833-.1409 1.2833-.2641 1.4815-.4506 1.9143-1.0002.0992-.126.2116-.2687.3673-.4426a.3549.3549 0 0 0 .0737-.1298c.1708-.1513.2724-.1099.4369-.0417.156.0646.3078.26.3695.4752.0291.1016.0619.2945-.0452.4444-.9043 1.2658-2.2216 1.2494-3.1676 1.0128zm2.094-3.988-.0525.141c-.133.3566-.2567.6881-.3334 1.003-.6674-.0021-1.3168-.2872-1.8105-.8024-.6279-.6551-.9131-1.5664-.7825-2.5004.1828-1.3079.1153-2.4468.079-3.0586-.005-.0857-.0095-.1607-.0122-.2199.2957-.2621 1.6659-.9962 2.6429-.7724.4459.1022.7176.4057.8305.928.5846 2.7038.0774 3.8307-.3302 4.7363-.084.1866-.1633.3629-.2311.5454zm7.3637 4.5725c-.0169.1768-.0358.376-.0618.5959l-.146.4383a.3547.3547 0 0 0-.0182.1077c-.0059.4747-.054.6489-.115.8693-.0634.2292-.1353.4891-.1794 1.0575-.11 1.4143-.8782 2.2267-2.4172 2.5565-1.5155.3251-1.7843-.4968-2.0212-1.2217a6.5824 6.5824 0 0 0-.0769-.2266c-.2154-.5858-.1911-1.4119-.1574-2.5551.0165-.5612-.0249-1.9013-.3302-2.6462.0044-.2932.0106-.5909.019-.8918a.3529.3529 0 0 0-.0153-.1126 1.4927 1.4927 0 0 0-.0439-.208c-.1226-.4283-.4213-.7866-.7797-.9351-.1424-.059-.4038-.1672-.7178-.0869.067-.276.1831-.5875.309-.9249l.0529-.142c.0595-.16.134-.3257.213-.5012.4265-.9476 1.0106-2.2453.3766-5.1772-.2374-1.0981-1.0304-1.6343-2.2324-1.5098-.7207.0746-1.3799.3654-1.7088.5321a5.6716 5.6716 0 0 0-.1958.1041c.0918-1.1064.4386-3.1741 1.7357-4.4823a4.0306 4.0306 0 0 1 .3033-.276.3532.3532 0 0 0 .1447-.0644c.7524-.5706 1.6945-.8506 2.802-.8325.4091.0067.8017.0339 1.1742.081 1.939.3544 3.2439 1.4468 4.0359 2.3827.8143.9623 1.2552 1.9315 1.4312 2.4543-1.3232-.1346-2.2234.1268-2.6797.779-.9926 1.4189.543 4.1729 1.2811 5.4964.1353.2426.2522.4522.2889.5413.2403.5825.5515.9713.7787 1.2552.0696.087.1372.1714.1885.245-.4008.1155-1.1208.3825-1.0552 1.717-.0123.1563-.0423.4469-.0834.8148-.0461.2077-.0702.4603-.0994.7662zm.8905-1.6211c-.0405-.8316.2691-.9185.5967-1.0105a2.8566 2.8566 0 0 0 .135-.0406 1.202 1.202 0 0 0 .1342.103c.5703.3765 1.5823.4213 3.0068.1344-.2016.1769-.5189.3994-.9533.6011-.4098.1903-1.0957.333-1.7473.3636-.7197.0336-1.0859-.0807-1.1721-.151zm.5695-9.2712c-.0059.3508-.0542.6692-.1054 1.0017-.055.3576-.112.7274-.1264 1.1762-.0142.4368.0404.8909.0932 1.3301.1066.887.216 1.8003-.2075 2.7014a3.5272 3.5272 0 0 1-.1876-.3856c-.0527-.1276-.1669-.3326-.3251-.6162-.6156-1.1041-2.0574-3.6896-1.3193-4.7446.3795-.5427 1.3408-.5661 2.1781-.463zm.2284 7.0137a12.3762 12.3762 0 0 0-.0853-.1074l-.0355-.0444c.7262-1.1995.5842-2.3862.4578-3.4385-.0519-.4318-.1009-.8396-.0885-1.2226.0129-.4061.0666-.7543.1185-1.0911.0639-.415.1288-.8443.1109-1.3505.0134-.0531.0188-.1158.0118-.1902-.0457-.4855-.5999-1.938-1.7294-3.253-.6076-.7073-1.4896-1.4972-2.6889-2.0395.5251-.1066 1.2328-.2035 2.0244-.1859 2.0515.0456 3.6746.8135 4.8242 2.2824a.908.908 0 0 1 .0667.1002c.7231 1.3556-.2762 6.2751-2.9867 10.5405zm-8.8166-6.1162c-.025.1794-.3089.4225-.6211.4225a.5821.5821 0 0 1-.0809-.0056c-.1873-.026-.3765-.144-.5059-.3156-.0458-.0605-.1203-.178-.1055-.2844.0055-.0401.0261-.0985.0925-.1488.1182-.0894.3518-.1226.6096-.0867.3163.0441.6426.1938.6113.4186zm7.9305-.4114c.0111.0792-.049.201-.1531.3102-.0683.0717-.212.1961-.4079.2232a.5456.5456 0 0 1-.075.0052c-.2935 0-.5414-.2344-.5607-.3717-.024-.1765.2641-.3106.5611-.352.297-.0414.6111.0088.6356.1851z"/></symbol>
+      <symbol id="l-haproxy" viewBox="0 0 24 24"><path fill="#169BD6" d="M9.75 13.75h-3.5v-3.5h3.5zm4-4h-3.5v-3.5h3.5zm0 8h-3.5v-3.5h3.5zm4-4h-3.5v-3.5h3.5zm-1-8h-2.5v-2.5h2.5zm-7 0h-2.5v-2.5h2.5zm-4 4h-2.5v-2.5h2.5zm0 7h-2.5v-2.5h2.5zm15 0h-2.5v-2.5h2.5zm0-7h-2.5v-2.5h2.5zM3 6.5H1.5V5H3ZM6.5 3H5V1.5h1.5zm4-1.5H9V0h1.5zm-9 9H0V9h1.5Zm19.5-4V5h1.5v1.5ZM17.5 3V1.5H19V3Zm-4-1.5V0H15v1.5zm9 9V9H24v1.5zM9.75 20.75h-2.5v-2.5h2.5zm7 0h-2.5v-2.5h2.5zM22.5 19H21v-1.5h1.5zM19 22.5h-1.5V21H19ZM15 24h-1.5v-1.5H15Zm9-9h-1.5v-1.5H24ZM1.5 19v-1.5H3V19ZM5 22.5V21h1.5v1.5zM9 24v-1.5h1.5V24Zm-9-9v-1.5h1.5V15Z"/></symbol>
+      <symbol id="l-nextdotjs" viewBox="0 0 24 24"><path fill="#000000" d="M18.665 21.978C16.758 23.255 14.465 24 12 24 5.377 24 0 18.623 0 12S5.377 0 12 0s12 5.377 12 12c0 3.583-1.574 6.801-4.067 9.001L9.219 7.2H7.2v9.596h1.615V9.251l9.85 12.727Zm-3.332-8.533 1.6 2.061V7.2h-1.6v6.245Z"/></symbol>
+      <symbol id="l-espressif" viewBox="0 0 24 24"><path fill="#E7352C" d="M12.926 19.324a7.6 7.6 0 00-2.983-6.754 7.44 7.44 0 00-3.828-1.554.697.697 0 01-.606-.731.674.674 0 01.743-.617 8.97 8.97 0 018 9.805 7.828 7.828 0 01-.298 1.542l1.989.56a11.039 11.039 0 001.714-.651 12.159 12.159 0 00.217-2.343A12.57 12.57 0 007.212 6.171a5.53 5.53 0 00-2 0 4.354 4.354 0 00-2.16 1.337 4.274 4.274 0 001.909 6.856 9.896 9.896 0 001.074.195 4.011 4.011 0 013.337 3.954 3.965 3.965 0 01-.64 2.16l1.371.88a10.182 10.182 0 002.057.342 7.52 7.52 0 00.754-2.628m.16 4.73A13.073 13.073 0 01.001 10.983 12.982 12.982 0 013.83 1.737l.743.697a12.067 12.067 0 000 17.141 12.067 12.067 0 0017.141 0l.697.697a12.97 12.97 0 01-9.336 3.726M24 10.993A10.993 10.993 0 0012.949 0c-.389 0-.766 0-1.143.057l-.252.732a18.912 18.912 0 0111.588 11.576l.731-.263c0-.366.069-.732.069-1.143m-1.269 5.165A17.53 17.53 0 007.818 1.27a11.119 11.119 0 00-2.457 1.77v1.635A13.919 13.919 0 0119.268 18.57h1.634a11.713 11.713 0 001.771-2.446M7.92 17.884a1.691 1.691 0 11-1.69-1.691 1.691 1.691 0 011.69 1.691"/></symbol>
+      <symbol id="l-mqtt" viewBox="0 0 24 24"><path fill="#660066" d="M10.657 23.994h-9.45A1.212 1.212 0 0 1 0 22.788v-9.18h.071c5.784 0 10.504 4.65 10.586 10.386Zm7.606 0h-4.045C14.135 16.246 7.795 9.977 0 9.942V6.038h.071c9.983 0 18.121 8.044 18.192 17.956Zm4.53 0h-.97C21.754 12.071 11.995 2.407 0 2.372v-1.16C0 .55.544.006 1.207.006h7.64C15.733 2.49 21.257 7.789 24 14.508v8.291c0 .663-.544 1.195-1.207 1.195ZM16.713.006h6.092A1.19 1.19 0 0 1 24 1.2v5.914c-.91-1.242-2.046-2.65-3.158-3.762C19.588 2.11 18.122.987 16.714.005Z"/></symbol>
+      <symbol id="l-timescale" viewBox="0 0 24 24"><path fill="#FDB515" d="M5.537.763c-1.167.7-2.21 1.582-3.08 2.61L3.79 4.836a10.422 10.422 0 013.627-2.881zm13.028.085l-1.991 1.12a10.381 10.381 0 013.762 3.07l1.18-1.654a12.371 12.371 0 00-2.95-2.536zm-6.564.752a9.788 9.788 0 00-4.131.91l.59 1.011a8.542 8.542 0 013.541-.762c1.261 0 2.457.274 3.534.76l.59-1.012a9.81 9.81 0 00-4.124-.907zM11.4 3.535l-.55 6.626h.003l-.002.04c.003.111.013.216.033.318.01.112.043.227.097.342.114.289.298.505.516.607.05.04.105.075.158.111a.98.98 0 01.033.02v.004l6.68 3.596.348-.476-6.058-4.6c-.007 0-.01-.005-.014-.008L12 3.535zm1.423.052c.19.234.361.523.502.855 3.155.604 5.54 3.325 5.54 6.596 0 .877-.176 1.712-.484 2.48a3.7 3.7 0 01.52.76 7.314 7.314 0 00.754-3.24c0-3.868-2.99-7.05-6.832-7.45zm-2.284.095c-3.527.667-6.19 3.708-6.19 7.356 0 2.584 1.335 4.863 3.367 6.21a9.84 9.84 0 01.295-.743c-1.74-1.219-2.874-3.214-2.874-5.467 0-3.054 2.082-5.632 4.932-6.45.128-.351.289-.656.47-.906zm9.15 1.675l-.801.893a8.101 8.101 0 011.551 4.777c0 2.916-1.542 5.481-3.872 6.952.104.388.188.792.251 1.209 2.87-1.632 4.802-4.677 4.802-8.16a9.224 9.224 0 00-1.93-5.67zm-15.38.007a9.25 9.25 0 00-1.93 5.665c0 3.507 1.954 6.567 4.858 8.19.063-.418.144-.822.248-1.206-2.36-1.468-3.923-4.045-3.923-6.984 0-1.777.573-3.422 1.549-4.772zm9.314.043c.044.203.08.416.107.64a5.332 5.332 0 013.213 2.912l.577-.148a5.942 5.942 0 00-3.897-3.404zm-3.816.187a5.939 5.939 0 00-3.319 3.198l.58.148A5.324 5.324 0 019.73 6.257c.017-.227.04-.45.077-.663zM6.733 9.672l-.62.63.315.614 1.727.618.942-.618-.312-.923zm10.615 0l-2.048.321-.315.923.942.618 1.73-.618.315-.614zM6.1 11.869A5.824 5.824 0 008.42 15.7c.1-.17.204-.335.315-.493a5.252 5.252 0 01-2.038-3.34zm11.206 0c-.03.18-.071.355-.118.529.174.138.338.272.493.41.097-.302.174-.617.22-.94zm-15.679.217L0 14.158c.966 3.661 3.638 6.65 7.132 8.111a9.399 9.399 0 01-.05-1.031c0-.375.017-.747.05-1.111-3.024-1.563-5.166-4.544-5.505-8.041zm20.707.055c-.352 3.45-2.464 6.394-5.441 7.957.033.374.05.755.053 1.136 0 .377-.017.71-.05 1.005 3.506-1.488 6.175-4.522 7.104-8.223zm-6.544 2.617a5.31 5.31 0 01-.486.42c.11.158.218.322.318.493.265-.2.513-.42.74-.66a10.61 10.61 0 01-.572-.253zm1.502.559a6.9 6.9 0 01-1.25 1.156c.106.236.207.485.294.741a7.667 7.667 0 001.857-1.772 3.554 3.554 0 01-.9-.125zm-2.988.63l-2.303.913-2.307-.91-.587 1.435 2.448.946c-.134.46-.568.798-1.08.798-.034 0-.07-.004-.104-.007l-.5.686c.188.063.39.096.6.096.621 0 1.17-.289 1.52-.738a1.924 1.924 0 002.183.62l-.49-.67a1.122 1.122 0 01-1.26-.805l2.47-.926zm1.156 4.775c-1.09.377-2.256.58-3.476.58-1.17 0-2.29-.186-3.34-.534.231.88.59 1.654 1.05 2.262.743.134 1.509.207 2.294.207.835 0 1.65-.082 2.437-.236.453-.61.807-1.39 1.035-2.28z"/></symbol>
+      <symbol id="l-openremote" viewBox="0 0 107.372 107.453"><g ><path fill="#C4D600" d="M53.648,107.296C24.068,107.296,0,83.236,0,53.646h11.234c0,23.391,19.025,42.42,42.414,42.42 c23.385,0,42.416-19.029,42.416-42.42c0-23.382-19.031-42.408-42.416-42.408V0c29.582,0,53.65,24.068,53.65,53.646 C107.299,83.236,83.23,107.296,53.648,107.296L53.648,107.296z"/><path fill="#4E9D2D" d="M45.525,92.57c-10.395-2.166-19.324-8.262-25.145-17.137c-5.814-8.884-7.826-19.511-5.654-29.906 c2.174-10.399,8.258-19.325,17.141-25.145c8.889-5.815,19.506-7.825,29.906-5.655c21.463,4.479,35.281,25.582,30.803,47.041 L81.58,59.478c3.207-15.397-6.703-30.539-22.105-33.751c-7.461-1.56-15.078-0.119-21.455,4.06 c-6.369,4.169-10.736,10.58-12.299,18.039c-1.555,7.458-0.113,15.075,4.064,21.453c4.17,6.37,10.576,10.744,18.041,12.297 L45.525,92.57L45.525,92.57z"/><path fill="#1D5632" d="M53.682,79.428c-0.432,0-0.871-0.012-1.309-0.032c-6.869-0.342-13.205-3.344-17.83-8.439 c-4.621-5.108-6.982-11.705-6.639-18.582l11.215,0.553c-0.188,3.879,1.141,7.609,3.75,10.488c2.604,2.879,6.186,4.568,10.059,4.761 c3.869,0.179,7.607-1.142,10.48-3.748c2.887-2.603,4.576-6.179,4.773-10.057c0.391-8.012-5.803-14.854-13.816-15.248l0.559-11.222 c14.201,0.71,25.178,12.823,24.475,27.021c-0.344,6.883-3.336,13.212-8.441,17.831C66.174,77.086,60.084,79.428,53.682,79.428 L53.682,79.428z"/></g></symbol>
+      <symbol id="l-hawkbit" viewBox="0 0 190 120"><image width="190" height="120" href="data:image/png;base64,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"/></symbol>
+
+      <!-- puntas de flecha por tipo de tráfico -->
+      <marker id="a-web" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd-web" d="M0,0 L10,5 L0,10 z"/></marker>
+      <marker id="a-mqtt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path class="hd-mqtt" d="M0,0 L10,5 L0,10 z"/></marker>
+      <marker id="a-local" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path class="hd-local" d="M0,0 L10,5 L0,10 z"/></marker>
+      <marker id="a-id" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd-id" d="M0,0 L10,5 L0,10 z"/></marker>
+      <marker id="a-db" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd-db" d="M0,0 L10,5 L0,10 z"/></marker>
+      <marker id="a-mail" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd-mail" d="M0,0 L10,5 L0,10 z"/></marker>
+    </defs>
+
+    <!-- ══════════ ZONA: en cualquier lugar ══════════ -->
+    <rect class="z z-any" x="15" y="18" width="275" height="262" rx="14"/>
+    <use href="#i-globe" class="zi-ext" x="29" y="28" width="20" height="20"/>
+    <text class="h" x="56" y="43">EN CUALQUIER LUGAR</text>
+
+    <rect class="card c-ext" x="35" y="60" width="235" height="64" rx="8"/>
+    <circle class="dot c-ext" cx="61" cy="92" r="18"/><use href="#i-headset" class="ico" x="50" y="81" width="22" height="22"/>
+    <text class="t" x="89" y="87">Operador</text>
+    <text class="s" x="89" y="105">admin y soporte</text>
+
+    <rect class="card c-ext" x="35" y="150" width="235" height="80" rx="8"/>
+    <circle class="dot c-ext" cx="61" cy="182" r="18"/><use href="#i-user" class="ico" x="50" y="171" width="22" height="22"/>
+    <text class="t" x="89" y="177">Cultivador</text>
+    <text class="s" x="89" y="195">fuera de casa</text>
+    <text class="s" x="89" y="212">celular o PC</text>
+
+    <!-- ══════════ ZONA: casa del cliente / red local ══════════ -->
+    <rect class="z z-home" x="15" y="300" width="275" height="430" rx="14"/>
+    <use href="#i-home" class="zi-dev" x="29" y="310" width="20" height="20"/>
+    <text class="h k-dev" x="56" y="325">RED LOCAL DEL CLIENTE</text>
+
+    <rect class="card c-ext" x="35" y="350" width="235" height="64" rx="8"/>
+    <circle class="dot c-ext" cx="61" cy="382" r="18"/><use href="#i-phone" class="ico" x="50" y="371" width="22" height="22"/>
+    <text class="t" x="89" y="377">Celular</text>
+    <text class="s" x="89" y="395">del cultivador, en casa</text>
+
+    <rect class="card c-dev" x="43" y="482" width="235" height="88" rx="8"/>
+    <rect class="card c-dev" x="35" y="490" width="235" height="88" rx="8"/>
+    <rect class="tile c-dev" x="42" y="503" width="38" height="38" rx="8"/><use href="#l-espressif" x="47" y="508" width="28" height="28"/>
+    <text class="t" x="89" y="517">Placas PPC</text>
+    <text class="s" x="89" y="535">ESP8266 + relés</text>
+    <text class="s" x="89" y="553">AP y UI local propios</text>
+    <rect class="pill" x="208" y="481" width="46" height="16" rx="8"/><text class="pilltx" x="231" y="493" text-anchor="middle">propio</text>
+
+    <rect class="card c-ext" x="35" y="640" width="235" height="64" rx="8"/>
+    <circle class="dot c-ext" cx="61" cy="672" r="18"/><use href="#i-router" class="ico" x="50" y="661" width="22" height="22"/>
+    <text class="t" x="89" y="667">Router Wi-Fi</text>
+    <text class="s" x="89" y="685">de la casa</text>
+
+    <!-- conexión local -->
+    <line class="f f-local" x1="125" y1="417" x2="125" y2="487" marker-start="url(#a-local)" marker-end="url(#a-local)"/>
+    <text class="s k-dev b" x="137" y="447">Wi-Fi local (AP)</text>
+    <text class="s" x="137" y="463">setup, alarmas, código</text>
+    <line class="f f-local" x1="125" y1="581" x2="125" y2="637" marker-start="url(#a-local)" marker-end="url(#a-local)"/>
+    <text class="s k-dev b" x="137" y="604">Wi-Fi de la casa</text>
+    <text class="s" x="137" y="620">salida de MQTT y OTA</text>
+
+    <!-- ══════════ ZONA: nube global ══════════ -->
+    <rect class="z z-cloud" x="305" y="18" width="1160" height="796" rx="16"/>
+    <use href="#i-cloud" class="zi-net" x="321" y="27" width="22" height="22"/>
+    <text class="h k-net" x="350" y="43">NUBE GLOBAL · INTERNET</text>
+
+    <!-- cloudflare -->
+    <rect class="zone z-panel c-cf" x="322" y="60" width="250" height="740" rx="12"/>
+    <use href="#l-cloudflare" x="391" y="67" width="24" height="24"/><text class="h k-cf" x="421" y="83">CLOUDFLARE</text>
+
+    <rect class="card c-cf" x="339" y="96" width="216" height="90" rx="8"/>
+    <circle class="dot c-cf" cx="365" cy="126" r="18"/><use href="#i-shield" class="ico" x="354" y="115" width="22" height="22"/>
+    <text class="t" x="393" y="123">Access</text>
+    <text class="s" x="393" y="141">Zero Trust</text>
+    <text class="s" x="447" y="164" text-anchor="middle">login extra para las</text>
+    <text class="s" x="447" y="178" text-anchor="middle">consolas de admin</text>
+
+    <rect class="card c-cf" x="339" y="212" width="216" height="232" rx="8"/>
+    <rect class="tile c-cf" x="346" y="223" width="38" height="38" rx="8"/><use href="#l-cloudflare" x="351" y="228" width="28" height="28"/>
+    <text class="t" x="393" y="239">Edge</text>
+    <text class="s" x="393" y="257">DNS · proxy · WAF</text>
+    <text class="m k-cf" x="447" y="300" text-anchor="middle">app.   iot.   ota.</text>
+    <text class="s" x="447" y="326" text-anchor="middle">certificado HTTPS</text>
+    <text class="s" x="447" y="346" text-anchor="middle">oculta la IP del VPS</text>
+
+    <rect class="card c-cf ghost" x="339" y="600" width="216" height="96" rx="8"/>
+    <rect class="tile c-cf" x="349" y="610" width="32" height="32" rx="8"/><use href="#l-mqtt" x="354" y="615" width="22" height="22"/>
+    <text class="m k-cf" x="393" y="630">mqtt.  DNS-only</text>
+    <text class="s" x="447" y="686" text-anchor="middle">va directo al VPS</text>
+
+    <rect class="card c-cf" x="339" y="722" width="216" height="62" rx="8"/>
+    <circle class="dot c-cf" cx="365" cy="753" r="18"/><use href="#i-bucket" class="ico" x="354" y="742" width="22" height="22"/>
+    <text class="t" x="393" y="749">R2</text>
+    <text class="s" x="393" y="767">backups cifrados</text>
+
+    <!-- VPS -->
+    <rect class="zone z-panel" x="595" y="60" width="690" height="740" rx="12"/>
+    <use href="#l-debian" x="614" y="68" width="18" height="18"/><use href="#l-docker" x="637" y="68" width="20" height="18"/><text class="h" x="664" y="82">VPS · DEBIAN · DOCKER COMPOSE</text>
+    <use href="#i-wall" class="badge" x="1012" y="70" width="16" height="16"/>
+    <text class="s" x="1270" y="83" text-anchor="end">firewall: entra sólo 8883/tcp y SSH</text>
+
+    <rect class="card c-net" x="615" y="206" width="200" height="64" rx="8"/>
+    <rect class="tile c-net" x="622" y="219" width="38" height="38" rx="8"/><use href="#l-cloudflare" x="627" y="224" width="28" height="28"/>
+    <text class="t" x="669" y="233">cloudflared</text>
+    <text class="s" x="669" y="251">conector del túnel</text>
+    <use href="#l-docker" class="dock" x="795" y="212" width="14" height="14"/>
+
+    <rect class="card c-net" x="615" y="300" width="200" height="420" rx="8"/>
+    <rect class="tile c-net" x="622" y="313" width="38" height="38" rx="8"/><use href="#l-haproxy" x="627" y="318" width="28" height="28"/>
+    <text class="t" x="669" y="327">proxy</text>
+    <text class="s" x="669" y="345">HAProxy · OpenRemote</text>
+    <use href="#l-docker" class="dock" x="795" y="306" width="14" height="14"/>
+    <text class="s" x="715" y="382" text-anchor="middle">reparte por host y path</text>
+    <text class="m k-iot" x="715" y="694" text-anchor="middle">TLS de MQTT · :8883</text>
+    <text class="s" x="715" y="710" text-anchor="middle">certificado Let's Encrypt</text>
+
+    <rect class="netzone" x="857" y="262" width="418" height="530" rx="12"/>
+    <text class="s" x="1265" y="784" text-anchor="end">red interna Docker · sin puertos publicados</text>
+
+    <rect class="card c-id" x="870" y="300" width="210" height="64" rx="8"/>
+    <rect class="tile c-id" x="877" y="313" width="38" height="38" rx="8"/><use href="#l-keycloak" x="882" y="318" width="28" height="28"/>
+    <text class="t" x="924" y="327">keycloak</text>
+    <text class="s" x="924" y="345">login · usuarios</text>
+    <use href="#l-docker" class="dock" x="1060" y="306" width="14" height="14"/>
+
+    <rect class="card c-iot" x="870" y="394" width="210" height="120" rx="8"/>
+    <rect class="tile c-iot" x="877" y="407" width="38" height="38" rx="8"/><use href="#l-openremote" x="882" y="412" width="28" height="28"/>
+    <text class="t" x="924" y="421">manager</text>
+    <text class="s" x="924" y="439">OpenRemote (Java)</text>
+    <use href="#l-docker" class="dock" x="1060" y="400" width="14" height="14"/>
+    <text class="s" x="886" y="466">assets · reglas · alertas</text>
+    <text class="s" x="886" y="484">API REST/WS · broker MQTT</text>
+    <text class="s" x="886" y="502">gráficos (Insights)</text>
+
+    <rect class="card c-app" x="870" y="546" width="210" height="64" rx="8"/>
+    <rect class="tile c-app" x="877" y="559" width="38" height="38" rx="8"/><use href="#l-nextdotjs" x="882" y="564" width="28" height="28"/>
+    <text class="t" x="924" y="573">ppc-portal</text>
+    <text class="s" x="924" y="591">Next.js · OIDC · claim</text>
+    <rect class="pill" x="1004" y="537" width="46" height="16" rx="8"/><text class="pilltx" x="1027" y="549" text-anchor="middle">propio</text>
+    <use href="#l-docker" class="dock" x="1060" y="552" width="14" height="14"/>
+
+    <rect class="card c-iot" x="870" y="640" width="210" height="64" rx="8"/>
+    <rect class="tile c-iot" x="877" y="653" width="38" height="38" rx="8"/><use href="#l-hawkbit" x="880" y="656" width="32" height="32"/>
+    <text class="t" x="924" y="667">hawkbit</text>
+    <text class="s" x="924" y="685">OTA · Eclipse hawkBit</text>
+    <use href="#l-docker" class="dock" x="1060" y="646" width="14" height="14"/>
+
+    <rect class="card c-data" x="1105" y="410" width="165" height="250" rx="8"/>
+    <rect class="tile c-data" x="1112" y="423" width="38" height="38" rx="8"/><use href="#l-postgresql" x="1117" y="428" width="28" height="28"/>
+    <text class="t" x="1159" y="437">postgresql</text>
+    <text class="s" x="1159" y="455">TimescaleDB</text>
+    <use href="#l-docker" class="dock" x="1251" y="416" width="14" height="14"/>
+    <text class="m k-data" x="1187" y="494" text-anchor="middle">openremote</text>
+    <text class="s" x="1187" y="512" text-anchor="middle">assets e histórico</text>
+    <text class="s" x="1187" y="528" text-anchor="middle">+ schema Keycloak</text>
+    <text class="m k-data" x="1187" y="562" text-anchor="middle">hawkbit</text>
+    <text class="s" x="1187" y="580" text-anchor="middle">firmwares y rollouts</text>
+    <text class="s" x="1187" y="640" text-anchor="middle">volumen persistente</text>
+
+    <rect class="card c-data" x="1105" y="690" width="165" height="80" rx="8"/>
+    <circle class="dot c-data" cx="1131" cy="722" r="18"/><use href="#i-history" class="ico" x="1120" y="711" width="22" height="22"/>
+    <text class="t" x="1159" y="717">backup</text>
+    <text class="s" x="1159" y="735">pg_dump diario</text>
+    <rect class="pill" x="1203" y="682" width="46" height="16" rx="8"/><text class="pilltx" x="1226" y="694" text-anchor="middle">propio</text>
+    <use href="#l-docker" class="dock" x="1251" y="696" width="14" height="14"/>
+
+    <!-- externo dentro de la nube global -->
+    <rect class="card c-ext" x="1305" y="300" width="145" height="80" rx="8"/>
+    <circle class="dot c-ext" cx="1331" cy="332" r="18"/><use href="#i-mail" class="ico" x="1320" y="321" width="22" height="22"/>
+    <text class="t" x="1359" y="327">SMTP</text>
+    <text class="s" x="1359" y="345">Brevo, Resend</text>
+    <text class="s" x="1359" y="361">o SES</text>
+
+    <!-- ══════════ tráfico web (azul) ══════════ -->
+    <line class="f f-web" x1="270" y1="110" x2="336" y2="110" marker-end="url(#a-web)"/>
+    <rect class="lblbg" x="280" y="92" width="46" height="13" rx="3"/><text class="s k-net" x="303" y="103" text-anchor="middle">HTTPS</text>
+    <line class="f f-web" x1="270" y1="222" x2="336" y2="222" marker-end="url(#a-web)"/>
+    <rect class="lblbg" x="280" y="204" width="46" height="13" rx="3"/><text class="s k-net" x="303" y="215" text-anchor="middle">HTTPS</text>
+    <line class="f f-web" x1="270" y1="382" x2="336" y2="382" marker-end="url(#a-web)"/>
+    <rect class="lblbg" x="280" y="364" width="46" height="13" rx="3"/><text class="s k-net" x="303" y="375" text-anchor="middle">HTTPS</text>
+    <line class="f f-web" x1="270" y1="648" x2="337" y2="440" marker-end="url(#a-web)"/>
+    <text class="s k-net" x="333" y="482">OTA</text>
+    <text class="s k-net" x="333" y="496">HTTPS</text>
+    <line class="f f-web" x1="447" y1="186" x2="447" y2="209" marker-end="url(#a-web)"/>
+    <text class="s k-net" x="455" y="202">si pasa</text>
+    <line class="f f-web" x1="555" y1="238" x2="612" y2="238" marker-end="url(#a-web)"/>
+    <rect class="lblbg" x="563" y="220" width="42" height="13" rx="3"/><text class="s k-net" x="584" y="231" text-anchor="middle">túnel</text>
+    <line class="f f-web" x1="715" y1="270" x2="715" y2="297" marker-end="url(#a-web)"/>
+    <text class="s k-net" x="724" y="288">HTTP</text>
+    <line class="f f-web" x1="815" y1="332" x2="867" y2="332" marker-end="url(#a-web)"/>
+    <text class="m k-net" x="832" y="324" text-anchor="middle">/auth</text>
+    <line class="f f-web" x1="815" y1="426" x2="867" y2="426" marker-end="url(#a-web)"/>
+    <text class="m k-net" x="832" y="418" text-anchor="middle">/api</text>
+    <line class="f f-web" x1="815" y1="578" x2="867" y2="578" marker-end="url(#a-web)"/>
+    <text class="m k-net" x="832" y="570" text-anchor="middle">app.</text>
+    <line class="f f-web" x1="815" y1="672" x2="867" y2="672" marker-end="url(#a-web)"/>
+    <text class="m k-net" x="832" y="664" text-anchor="middle">ota.</text>
+    <line class="f f-web" x1="975" y1="546" x2="975" y2="517" marker-end="url(#a-web)"/>
+    <text class="s k-net" x="965" y="536" text-anchor="end">REST · claim</text>
+
+    <!-- ══════════ MQTT (grueso) ══════════ -->
+    <line class="f f-mqtt" x1="270" y1="660" x2="610" y2="660" marker-end="url(#a-mqtt)"/>
+    <rect class="lblbg" x="557" y="641" width="38" height="13" rx="3"/><text class="m k-iot" x="576" y="652" text-anchor="middle">8883</text>
+    <line class="f f-mqtt" x1="815" y1="476" x2="864" y2="476" marker-end="url(#a-mqtt)"/>
+    <text class="m k-iot" x="832" y="466" text-anchor="middle">MQTT</text>
+
+    <!-- ══════════ identidad ══════════ -->
+    <line class="f f-id" x1="975" y1="394" x2="975" y2="367" marker-end="url(#a-id)"/>
+    <text class="s k-id" x="985" y="386">valida tokens</text>
+
+    <!-- ══════════ base de datos ══════════ -->
+    <polyline class="f f-db" points="1080,348 1150,348 1150,407" marker-end="url(#a-db)"/>
+    <line class="f f-db" x1="1080" y1="460" x2="1102" y2="460" marker-end="url(#a-db)"/>
+    <line class="f f-db" x1="1080" y1="650" x2="1102" y2="650" marker-end="url(#a-db)"/>
+    <line class="f f-db" x1="1187" y1="690" x2="1187" y2="663" marker-end="url(#a-db)"/>
+    <text class="s k-data" x="1180" y="681" text-anchor="end">lee</text>
+
+    <!-- ══════════ mail (pasa por encima de keycloak→base) ══════════ -->
+    <line class="f f-mail" x1="1080" y1="316" x2="1302" y2="316" marker-end="url(#a-mail)"/>
+    <text class="s k-ext" x="1210" y="308" text-anchor="middle">mails de cuenta</text>
+    <line class="halo" x1="1140" y1="404" x2="1160" y2="404"/>
+    <polyline class="f f-mail" points="1080,404 1378,404 1378,383" marker-end="url(#a-mail)"/>
+    <text class="s k-ext" x="1325" y="396" text-anchor="middle">alertas por mail</text>
+
+    <!-- ══════════ backup ══════════ -->
+    <line class="f f-bak" x1="1105" y1="753" x2="558" y2="753" marker-end="url(#a-db)"/>
+    <text class="s k-data" x="835" y="745" text-anchor="middle">copia diaria cifrada</text>
+  </svg>
+  </div>
+
+  <div class="legend">
+    <div class="grp">
+      <div class="ttl">Zonas</div>
+      <ul>
+        <li><i class="zs z-cloud"></i>nube global (internet)</li>
+        <li><i class="zs z-home"></i>casa del cliente · red local</li>
+        <li><i class="zs z-any"></i>en cualquier lugar</li>
+      </ul>
+    </div>
+    <div class="grp">
+      <div class="ttl">Tipo de servicio</div>
+      <ul>
+        <li><i class="sw c-cf"></i>Cloudflare</li>
+        <li><i class="sw c-net"></i>Entrada y red</li>
+        <li><i class="sw c-id"></i>Identidad</li>
+        <li><i class="sw c-iot"></i>Plataforma IoT y OTA</li>
+        <li><i class="sw c-app"></i>Aplicación web</li>
+        <li><i class="sw c-data"></i>Datos</li>
+        <li><i class="sw c-dev"></i>Dispositivos</li>
+        <li><i class="sw c-ext"></i>Personas y externos</li>
+      </ul>
+    </div>
+    <div class="grp">
+      <div class="ttl">Tipo de tráfico</div>
+      <ul>
+        <li><svg viewBox="0 0 34 12" aria-hidden="true"><line x1="0" y1="6" x2="34" y2="6" style="stroke:var(--dev)" stroke-width="2.4"/></svg>red local (Wi-Fi)</li>
+        <li><svg viewBox="0 0 34 12" aria-hidden="true"><line x1="0" y1="6" x2="34" y2="6" style="stroke:var(--net)" stroke-width="2"/></svg>web (HTTPS/HTTP)</li>
+        <li><svg viewBox="0 0 34 12" aria-hidden="true"><line x1="0" y1="6" x2="34" y2="6" style="stroke:var(--iot)" stroke-width="3.5"/></svg>MQTT</li>
+        <li><svg viewBox="0 0 34 12" aria-hidden="true"><line x1="0" y1="6" x2="34" y2="6" style="stroke:var(--id)" stroke-width="2"/></svg>identidad</li>
+        <li><svg viewBox="0 0 34 12" aria-hidden="true"><line x1="0" y1="6" x2="34" y2="6" style="stroke:var(--data)" stroke-width="2"/></svg>base de datos</li>
+        <li><svg viewBox="0 0 34 12" aria-hidden="true"><line x1="0" y1="6" x2="34" y2="6" style="stroke:var(--data)" stroke-width="2" stroke-dasharray="6 4"/></svg>backup</li>
+        <li><svg viewBox="0 0 34 12" aria-hidden="true"><line x1="0" y1="6" x2="34" y2="6" style="stroke:var(--ext)" stroke-width="2" stroke-dasharray="6 4"/></svg>mail</li>
+      </ul>
+    </div>
+    <div class="grp">
+      <div class="ttl">Marcas</div>
+      <ul>
+        <li><svg viewBox="0 0 24 24" style="width:18px;height:18px" aria-hidden="true"><path fill="#2496ED" d="M13.983 11.078h2.119a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.119a.185.185 0 00-.185.185v1.888c0 .102.083.185.185.185m-2.954-5.43h2.118a.186.186 0 00.186-.186V3.574a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m0 2.716h2.118a.187.187 0 00.186-.186V6.29a.186.186 0 00-.186-.185h-2.118a.185.185 0 00-.185.185v1.887c0 .102.082.185.185.186m-2.93 0h2.12a.186.186 0 00.184-.186V6.29a.185.185 0 00-.185-.185H8.1a.185.185 0 00-.185.185v1.887c0 .102.083.185.185.186m-2.964 0h2.119a.186.186 0 00.185-.186V6.29a.185.185 0 00-.185-.185H5.136a.186.186 0 00-.186.185v1.887c0 .102.084.185.186.186m5.893 2.715h2.118a.186.186 0 00.186-.185V9.006a.186.186 0 00-.186-.186h-2.118a.185.185 0 00-.185.185v1.888c0 .102.082.185.185.185m-2.93 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.083.185.185.185m-2.964 0h2.119a.185.185 0 00.185-.185V9.006a.185.185 0 00-.184-.186h-2.12a.186.186 0 00-.186.186v1.887c0 .102.084.185.186.185m-2.92 0h2.12a.185.185 0 00.184-.185V9.006a.185.185 0 00-.184-.186h-2.12a.185.185 0 00-.184.185v1.888c0 .102.082.185.185.185M23.763 9.89c-.065-.051-.672-.51-1.954-.51-.338.001-.676.03-1.01.087-.248-1.7-1.653-2.53-1.716-2.566l-.344-.199-.226.327c-.284.438-.49.922-.612 1.43-.23.97-.09 1.882.403 2.661-.595.332-1.55.413-1.744.42H.751a.751.751 0 00-.75.748 11.376 11.376 0 00.692 4.062c.545 1.428 1.355 2.48 2.41 3.124 1.18.723 3.1 1.137 5.275 1.137.983.003 1.963-.086 2.93-.266a12.248 12.248 0 003.823-1.389c.98-.567 1.86-1.288 2.61-2.136 1.252-1.418 1.998-2.997 2.553-4.4h.221c1.372 0 2.215-.549 2.68-1.009.309-.293.55-.65.707-1.046l.098-.288Z"/></svg>contenedor Docker</li>
+        <li><span class="mark">propio</span>código nuestro</li>
+        <li><svg viewBox="0 0 34 12" aria-hidden="true"><line x1="0" y1="6" x2="34" y2="6" style="stroke:var(--muted)" stroke-width="1.4" stroke-dasharray="3 4"/></svg>red interna Docker</li>
+      </ul>
+    </div>
+  </div>
+
+  <figcaption>Tres zonas. En la <strong>casa del cliente</strong> la placa arma su propio Wi-Fi (AP) para que el celular la configure sin internet: red, hora, alarmas y código de vinculación. Después sale a la nube por el router de la casa. Desde <strong>cualquier lugar</strong>, el cultivador y el operador entran por la web; el celular de la casa también llega al portal así, por Wi-Fi o datos móviles. En la <strong>nube global</strong>, lo web pasa por Cloudflare y un túnel, y el MQTT de las placas va directo al puerto 8883 del VPS porque Cloudflare no reenvía TCP crudo en el plan gratuito. hawkBit también se integra con OpenRemote (versión de firmware por asset y permisos por rol); esa relación no está dibujada.</figcaption>
+</figure>
+
+<h2>Contenedores</h2>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Contenedor</th><th>Tipo</th><th>Origen</th><th>Qué hace</th><th>Expuesto</th><th>RAM</th></tr></thead>
+  <tbody>
+    <tr><td><code>cloudflared</code></td><td><span class="tag c-net">entrada</span></td><td>Cloudflare</td><td>Abre una conexión saliente al edge y publica <code>app.</code>, <code>iot.</code> y <code>ota.</code> sin abrir puertos HTTP.</td><td>nada</td><td class="num">~50 MB (est.)</td></tr>
+    <tr><td><code>proxy</code></td><td><span class="tag c-net">entrada</span></td><td>OpenRemote</td><td>Entrada única: reparte por host y path, y termina el TLS de MQTT.</td><td>8883/tcp</td><td class="num">114 MB (medido)</td></tr>
+    <tr><td><code>keycloak</code></td><td><span class="tag c-id">identidad</span></td><td>OpenRemote</td><td>Usuarios, login, registro y roles del realm <code>ppc</code>. Reemplaza a Clerk.</td><td>interno</td><td class="num">712 MB (medido)</td></tr>
+    <tr><td><code>manager</code></td><td><span class="tag c-iot">plataforma IoT</span></td><td>OpenRemote 1.34</td><td>Assets, histórico, reglas, alertas, API REST/WebSocket, broker MQTT, gráficos (Insights).</td><td>interno</td><td class="num">550 MB en reposo (medido)</td></tr>
+    <tr><td><code>hawkbit</code></td><td><span class="tag c-iot">OTA</span></td><td>Eclipse (EPL-2.0)</td><td>Servidor de OTA: guarda firmwares, arma rollouts escalonados y registra qué versión tiene cada placa. Tiene una UI web opcional (Simple UI) para el operador, que iría detrás de Access.</td><td>interno</td><td class="num">0,5–1 GB (est.)</td></tr>
+    <tr><td><code>ppc-portal</code></td><td><span class="tag c-app">aplicación web</span></td><td><span class="tag own">propio</span></td><td>UI del cultivador. Login OIDC contra Keycloak y API de claim: recibe el código de la placa y la vincula al usuario por REST.</td><td>interno</td><td class="num">~200 MB (est.)</td></tr>
+    <tr><td><code>postgresql</code></td><td><span class="tag c-data">datos</span></td><td>OpenRemote</td><td>PostgreSQL con TimescaleDB 2.26 y PostGIS 3.6. Base <code>openremote</code> (Keycloak usa un schema adentro) y una base aparte para hawkBit.</td><td>interno</td><td class="num">131 MB en reposo (medido)</td></tr>
+    <tr><td><code>backup</code></td><td><span class="tag c-data">datos</span></td><td><span class="tag own">propio</span></td><td>Cron con <code>pg_dump</code> diario y subida cifrada a R2 (rclone o restic).</td><td>interno</td><td class="num">mínima</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note prose">"Medido": <code>docker stats</code> sobre la PoC local en reposo, sin placas ni usuarios. "Est.": estimación, todavía no corre en la PoC.</p>
+
+<h2>Registros DNS en Cloudflare</h2>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Nombre</th><th>Tipo</th><th>Proxy</th><th>Destino</th></tr></thead>
+  <tbody>
+    <tr><td><code>app.&lt;dominio&gt;</code></td><td>CNAME al túnel</td><td><span class="tag c-cf">naranja</span></td><td><code>proxy</code> → <code>ppc-portal</code></td></tr>
+    <tr><td><code>iot.&lt;dominio&gt;</code></td><td>CNAME al túnel</td><td><span class="tag c-cf">naranja</span></td><td><code>proxy</code> → <code>manager</code> (<code>/api</code>, <code>/manager</code>) y <code>keycloak</code> (<code>/auth</code>)</td></tr>
+    <tr><td><code>ota.&lt;dominio&gt;</code></td><td>CNAME al túnel</td><td><span class="tag c-cf">naranja</span></td><td><code>proxy</code> → <code>hawkbit</code></td></tr>
+    <tr><td><code>mqtt.&lt;dominio&gt;</code></td><td>A → IP del VPS</td><td><span class="tag c-ext">gris (DNS-only)</span></td><td><code>proxy</code> :8883</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>Cómo circula cada cosa</h2>
+<div class="grid2">
+  <div class="panel">
+    <h3>Placas</h3>
+    <ul>
+      <li><strong>Lecturas:</strong> la placa publica cada valor en <code>mqtt.:8883</code> con TLS y su propio usuario de servicio. El proxy lo pasa al broker del <code>manager</code>, que lo guarda como histórico y evalúa las reglas.</li>
+      <li><strong>Control:</strong> el cultivador cambia una salida en el portal, el <code>manager</code> actualiza el atributo y la placa lo recibe por su suscripción MQTT.</li>
+      <li><strong>OTA:</strong> la placa consulta <code>ota.</code> por HTTPS (a través de Cloudflare) y, si hay una versión asignada, la descarga.</li>
+    </ul>
+  </div>
+  <div class="panel">
+    <h3>Personas</h3>
+    <ul>
+      <li><strong>Alta de placa:</strong> al flashear, un script crea el asset y su usuario de servicio y graba las credenciales en la placa. El cliente después ingresa el código en el portal y el claim lo vincula a su usuario.</li>
+      <li><strong>Cultivador:</strong> entra a <code>app.</code>, se loguea en Keycloak y ve sólo sus placas (usuario restringido).</li>
+      <li><strong>Operador:</strong> para entrar a <code>/manager</code> o a las consolas tiene que pasar primero por Cloudflare Access.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>Seguridad</h2>
+<ul class="prose">
+  <li><strong>Firewall del VPS:</strong> entrante sólo 8883/tcp y SSH. SSH idealmente también detrás de Cloudflare Access, o restringido por IP. Los puertos 80 y 443 quedan cerrados: la web entra por el túnel.</li>
+  <li><strong>La IP del VPS queda a la vista</strong> por <code>mqtt.</code> (DNS-only). Es inevitable con MQTT directo; por esa IP sólo responde el 8883.</li>
+  <li><strong>Un usuario de servicio por placa:</strong> OpenRemote limita qué atributos puede escribir cada una. Reemplaza la ACL por <code>clientId</code> que pusimos en Aedes.</li>
+  <li><strong>Consolas de admin</strong> (Manager del realm master, consola de Keycloak, hawkBit) detrás de Cloudflare Access: hace falta un segundo login antes de llegar al de la aplicación.</li>
+  <li><strong>Secretos</strong> en <code>.env</code> fuera de git, igual que en la PoC. <strong>Backups</strong> cifrados en R2, con una prueba de restauración periódica.</li>
+</ul>
+
+<h2>Tamaño del VPS</h2>
+<div class="prose">
+  <p>Los 4 contenedores de OpenRemote usan ~1,5 GB en reposo (medido). Sumando hawkBit, portal y cloudflared, el total en reposo ronda los 2,5 GB. Con carga, la JVM del <code>manager</code> y el caché de PostgreSQL crecen.</p>
+  <p><strong>Recomendado: 4 vCPU, 8 GB de RAM y 80 GB de SSD.</strong> Con 4 GB arranca, pero queda justo. El disco depende del histórico (placas × atributos × frecuencia de envío): hay que fijar una retención con <code>OR_DATA_POINTS_MAX_AGE_WEEKS</code>. Conviene una región cercana a los clientes, porque MQTT va directo al VPS sin pasar por la red de Cloudflare.</p>
+</div>
+
+<h2>Qué cambia respecto de hoy</h2>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Hoy</th><th>En el VPS</th></tr></thead>
+  <tbody>
+    <tr><td>PC de casa, todo se levanta a mano</td><td>VPS con <code>docker compose</code> y reinicio automático</td></tr>
+    <tr><td><code>server-clerk.mjs</code>: Aedes + SQLite + WebSocket</td><td><code>manager</code> + <code>postgresql</code> de OpenRemote</td></tr>
+    <tr><td>Clerk (SaaS)</td><td><code>keycloak</code> propio</td></tr>
+    <tr><td>MQTT 1883 sin TLS, por port-forward del router</td><td>MQTT 8883 con TLS y usuario por placa</td></tr>
+    <tr><td>Última lectura en memoria</td><td>Histórico en TimescaleDB, gráficos y alertas</td></tr>
+    <tr><td>Firmware por USB</td><td>OTA con hawkBit</td></tr>
+    <tr><td>Syslog a una IP fija de la LAN</td><td>A definir: logs como atributo de la placa o un servicio de logs</td></tr>
+    <tr><td>Túnel con 2 hostnames (<code>api.</code>, <code>app.</code>)</td><td>Túnel con 3 hostnames (<code>app.</code>, <code>iot.</code>, <code>ota.</code>)</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>Decisiones abiertas</h2>
+<ul class="prose">
+  <li><strong>Interfaz del cultivador:</strong> portal propio (lo que asume el diagrama) o el Manager de OpenRemote con usuario restringido.</li>
+  <li><strong>Certificado de MQTT:</strong> Let's Encrypt validado por DNS con la API de Cloudflare (el puerto 80 está cerrado), o una CA propia grabada en el firmware.</li>
+  <li><strong>RAM del ESP8266 con TLS:</strong> hoy usa 44–47 %. Hay que medirla antes de comprometerse con el 8883.</li>
+  <li><strong>Proveedores:</strong> VPS (y región) y SMTP.</li>
+  <li><strong>Transición:</strong> mientras dure la opción A, el backend actual y un Mosquitto con auth pueden convivir en el mismo VPS, con el MQTT Agent de OpenRemote leyendo de ahí.</li>
+</ul>
+
+<footer>
+  <p>Ver también <a href="arquitectura-y-openremote.html">la revisión y evaluación de OpenRemote</a>. Mediciones de la PoC en <code>infra/openremote/</code> (OpenRemote 1.34.0). Logos: <a href="https://simpleicons.org">Simple Icons</a> 16.37 (CC0); el de Debian es el Debian Open Use Logo de Software in the Public Interest (CC-BY-SA 3.0); OpenRemote y Eclipse hawkBit, de sus repositorios. Las marcas pertenecen a sus dueños. Fuentes: <a href="https://docs.openremote.io/docs/user-guide/manager-apis">Manager APIs de OpenRemote</a>, <a href="https://docs.openremote.io/docs/user-guide/gateways-and-devices/firmware-updating-with-hawkbit">OTA con hawkBit</a>.</p>
+</footer>
+</main>
+</body>
+</html>

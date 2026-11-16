@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PPC System: arquitectura y OpenRemote</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Plan: documento técnico de revisión. Columna de lectura de ~70ch, figuras anchas que pueden desbordar con scroll propio.
+   Verde profundo = lo que proponemos / OpenRemote; rojo = riesgo. Neutros grises con sesgo verde. */
+:root {
+  --bg: #f4f6f4;
+  --surface: #ffffff;
+  --ink: #18211d;
+  --muted: #5a6761;
+  --line: #d3dbd6;
+  --accent: #17704f;
+  --accent-soft: #e2f1ea;
+  --crit: #b3261e;
+  --crit-soft: #fbe9e7;
+  --warn: #9a5a00;
+  --warn-soft: #fbf0dc;
+  --ok: #2b7a3d;
+  --ok-soft: #e4f3e6;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --sans: "IBM Plex Sans", "Segoe UI", Roboto, Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111614;
+    --surface: #18201c;
+    --ink: #e2eae6;
+    --muted: #97a59e;
+    --line: #2c3631;
+    --accent: #5cc79c;
+    --accent-soft: #173326;
+    --crit: #f1857b;
+    --crit-soft: #3a1a17;
+    --warn: #e7b062;
+    --warn-soft: #3a2a12;
+    --ok: #79c98a;
+    --ok-soft: #173020;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111614;
+  --surface: #18201c;
+  --ink: #e2eae6;
+  --muted: #97a59e;
+  --line: #2c3631;
+  --accent: #5cc79c;
+  --accent-soft: #173326;
+  --crit: #f1857b;
+  --crit-soft: #3a1a17;
+  --warn: #e7b062;
+  --warn-soft: #3a2a12;
+  --ok: #79c98a;
+  --ok-soft: #173020;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.6;
+}
+main { max-width: 1180px; margin: 0 auto; padding: 40px 20px 80px; }
+.prose { max-width: 72ch; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.2; text-wrap: balance; margin: 0; }
+h1 { font-size: 2.1rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.5rem; margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin-top: 28px; }
+p, ul, ol { margin: 12px 0; }
+li { margin: 4px 0; }
+code, .mono { font-family: var(--mono); font-size: 0.88em; }
+code { background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.meta { color: var(--muted); font-size: 0.92rem; margin-top: 8px; }
+.lede { font-size: 1.08rem; }
+
+nav.toc { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; }
+nav.toc a {
+  font-size: 0.85rem; text-decoration: none; color: var(--ink);
+  border: 1px solid var(--line); background: var(--surface);
+  padding: 4px 10px; border-radius: 999px;
+}
+nav.toc a:hover { border-color: var(--accent); color: var(--accent); }
+
+.verdict {
+  margin-top: 28px; background: var(--surface); border: 1px solid var(--line);
+  border-left: 4px solid var(--accent); border-radius: 8px; padding: 18px 22px;
+}
+.verdict h3 { margin-top: 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+.card .k { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+.card .v { font-family: var(--display); font-size: 1.25rem; margin-top: 2px; }
+.card p { margin: 6px 0 0; font-size: 0.92rem; color: var(--muted); }
+
+figure { margin: 24px 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.scroll { overflow-x: auto; }
+figure svg { display: block; width: 100%; min-width: 860px; height: auto; color: var(--ink); }
+figcaption { margin-top: 10px; font-size: 0.9rem; color: var(--muted); max-width: 90ch; }
+
+/* Diagramas: todo se pinta con tokens; el SVG no lleva estilos propios */
+.dg text { font-family: var(--sans); font-size: 12px; fill: currentColor; }
+.dg text.t { font-weight: 600; font-size: 13px; }
+.dg text.m { font-family: var(--mono); font-size: 11px; }
+.dg text.s { fill: var(--muted); font-size: 11.5px; }
+.dg text.h { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; fill: var(--muted); }
+.dg text.c { fill: var(--crit); }
+.dg text.a { fill: var(--accent); }
+.dg .box { fill: var(--surface); stroke: currentColor; stroke-width: 1.2; }
+.dg .box.in { fill: var(--bg); stroke: var(--line); }
+.dg .box.acc { stroke: var(--accent); stroke-width: 2; fill: var(--accent-soft); }
+.dg .box.ghost { fill: none; stroke: var(--muted); stroke-dasharray: 4 3; }
+.dg .grp { fill: none; stroke: var(--muted); stroke-dasharray: 6 4; stroke-width: 1; }
+.dg .band { fill: var(--accent-soft); opacity: 0.55; }
+.dg .ln { fill: none; stroke: currentColor; stroke-width: 1.3; }
+.dg .ln.c { stroke: var(--crit); stroke-width: 1.8; }
+.dg .ln.a { stroke: var(--accent); stroke-width: 1.8; }
+.dg .ln.d { stroke-dasharray: 5 4; }
+.dg .life { stroke: var(--muted); stroke-dasharray: 3 4; stroke-width: 1; }
+.dg .hd { fill: currentColor; }
+.dg .hd.c { fill: var(--crit); }
+.dg .hd.a { fill: var(--accent); }
+
+.tablewrap { overflow-x: auto; margin: 16px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; background: var(--bg); }
+tr:last-child td { border-bottom: none; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+td code { white-space: nowrap; }
+
+.pill { display: inline-block; font-size: 0.74rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.crit { background: var(--crit-soft); color: var(--crit); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.no { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.pill.acc { background: var(--accent-soft); color: var(--accent); }
+
+.phases { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 16px; }
+.phase { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 8px; padding: 14px 16px; }
+.phase h3 { margin-top: 0; font-size: 1.02rem; }
+.phase .when { font-size: 0.8rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+.phase ul { padding-left: 18px; font-size: 0.93rem; }
+.note { font-size: 0.9rem; color: var(--muted); }
+.aside { background: var(--surface); border: 1px dashed var(--line); border-radius: 8px; padding: 14px 18px; margin-top: 20px; }
+footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+
+@media (max-width: 480px) {
+  h1 { font-size: 1.6rem; }
+  main { padding: 24px 16px 60px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+
+<header class="prose">
+  <h1>PPC System: qué tenemos y si conviene pasarlo a OpenRemote</h1>
+  <p class="meta">Revisión del monorepo <code>ppc-system</code>, rama <code>feat/base-platform</code> (último cambio de código: 14 jul 2026). Revisado el 14 nov 2026.</p>
+  <p class="lede">El proyecto está sano a nivel build: los 7 firmwares compilan y el backend y el portal pasan sus chequeos. Lo que hay en la nube es un prototipo funcional, sin histórico ni reglas, con agujeros de seguridad que hay que cerrar antes de cualquier migración. OpenRemote encaja bien para reemplazar esa capa nube; el firmware se queda.</p>
+  <nav class="toc" aria-label="Secciones">
+    <a href="#salud">Estado actual</a>
+    <a href="#despliegue">Despliegue</a>
+    <a href="#firmware">Firmware</a>
+    <a href="#mqtt">Contrato MQTT</a>
+    <a href="#capacidades">Qué tenemos</a>
+    <a href="#hallazgos">Hallazgos</a>
+    <a href="#openremote">OpenRemote</a>
+    <a href="#plan">Plan</a>
+  </nav>
+</header>
+
+<section class="verdict prose" aria-label="Recomendación">
+  <h3>Recomendación</h3>
+  <p>Migrar <strong>sólo la capa nube</strong> (backend Node + SQLite + Clerk + portal) a OpenRemote, en dos pasos: primero una prueba de concepto que no toca el firmware (OpenRemote leyendo el MQTT actual a través de su <em>MQTT Agent</em>), y si convence, un adapter nativo en <code>ppc-base</code>. Antes de eso, cerrar los 3 problemas de seguridad críticos de la sección <a href="#hallazgos">Hallazgos</a>, que valen con o sin migración.</p>
+  <p>Lo que ganamos: histórico de mediciones, gráficos, reglas con alertas y gestión de usuarios y permisos por dispositivo, cosas que hoy no existen. Lo que no resuelve: la vinculación por código sigue siendo nuestra, y la OTA requiere sumar hawkBit y un cliente en el firmware.</p>
+</section>
+
+<!-- ───────────────────────────── SALUD ───────────────────────────── -->
+<h2 id="salud">Estado actual: qué compila y qué está corriendo</h2>
+<div class="cards">
+  <div class="card"><div class="k">Firmware</div><div class="v">7 de 7 compilan</div><p>RAM 44–47 %, flash 40–44 % (ESP8266, 80 KB / 1 MB). Ver tabla de entornos.</p></div>
+  <div class="card"><div class="k">Backend</div><div class="v">Sintaxis y deps OK</div><p><code>node --check</code> pasa; el módulo nativo <code>sqlite3</code> carga en Node 22.16.</p></div>
+  <div class="card"><div class="k">Portal</div><div class="v">Typecheck OK</div><p><code>tsc --noEmit</code> sin errores (Next.js 15.3, React 19).</p></div>
+  <div class="card"><div class="k">En ejecución</div><div class="v">Nada levantado</div><p>Ningún proceso en 1883, 3000 ni 3001 y <code>cloudflared</code> apagado. La nube está caída hoy.</p></div>
+</div>
+<div class="prose">
+  <p class="note">No se verificó de punta a punta con un device real. Falta confirmar que las claves de Clerk (instancia de test) sigan válidas, que la IP pública y el port-forward del 1883 sigan apuntando a esta PC, y empujar la rama: está 14 commits adelante de <code>origin</code>. La documentación existente (<code>docs/architecture.md</code>, <code>api-reference.md</code>) es de marzo de 2026 y sólo describe <code>base</code> y <code>timer</code>; esta página la reemplaza como vista general.</p>
+</div>
+
+<!-- ───────────────────────────── DESPLIEGUE ───────────────────────────── -->
+<h2 id="despliegue">Despliegue actual</h2>
+<figure>
+  <div class="scroll">
+  <svg class="dg" viewBox="0 0 1100 590" role="img" aria-label="Despliegue actual: el navegador entra por Cloudflare Tunnel al portal y al WebSocket del backend; los ESP8266 se conectan por MQTT plano, sin autenticación, al broker Aedes embebido en el mismo proceso Node que corre en la PC de casa.">
+    <defs>
+      <marker id="d1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd" d="M0,0 L10,5 L0,10 z"/></marker>
+      <marker id="d1c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd c" d="M0,0 L10,5 L0,10 z"/></marker>
+    </defs>
+    <!-- encabezados de columna -->
+    <text class="h" x="110" y="28" text-anchor="middle">USUARIOS</text>
+    <text class="h" x="370" y="28" text-anchor="middle">INTERNET / SAAS</text>
+    <text class="h" x="670" y="28" text-anchor="middle">PC DEL USUARIO (CASA)</text>
+    <text class="h" x="1005" y="28" text-anchor="middle">DISPOSITIVOS</text>
+
+    <!-- usuarios -->
+    <rect class="box" x="20" y="60" width="180" height="64" rx="6"/>
+    <text class="t" x="110" y="86" text-anchor="middle">Navegador</text>
+    <text class="s" x="110" y="106" text-anchor="middle">portal: usuario o admin</text>
+    <rect class="box" x="20" y="430" width="180" height="64" rx="6"/>
+    <text class="t" x="110" y="456" text-anchor="middle">Celular / notebook</text>
+    <text class="s" x="110" y="476" text-anchor="middle">en el Wi-Fi AP del device</text>
+
+    <!-- internet -->
+    <rect class="box" x="260" y="50" width="220" height="84" rx="6"/>
+    <text class="t" x="370" y="74" text-anchor="middle">Cloudflare Tunnel</text>
+    <text class="m" x="370" y="96" text-anchor="middle">app.cc-lab.space → :3001</text>
+    <text class="m" x="370" y="116" text-anchor="middle">api.cc-lab.space → :3000</text>
+    <rect class="box" x="260" y="300" width="220" height="64" rx="6"/>
+    <text class="t" x="370" y="326" text-anchor="middle">Clerk (SaaS)</text>
+    <text class="s" x="370" y="346" text-anchor="middle">login · JWT · JWKS · Users API</text>
+
+    <!-- PC de casa -->
+    <rect class="grp" x="510" y="44" width="320" height="470" rx="10"/>
+    <rect class="box" x="530" y="60" width="280" height="56" rx="6"/>
+    <text class="t" x="670" y="84" text-anchor="middle">ppc-web-portal</text>
+    <text class="s" x="670" y="104" text-anchor="middle">Next.js 15 · React 19 · Clerk · :3001</text>
+
+    <rect class="box" x="530" y="140" width="280" height="252" rx="6"/>
+    <text class="t" x="670" y="162" text-anchor="middle">ppc-backend · server-clerk.mjs</text>
+    <text class="s" x="670" y="180" text-anchor="middle">un solo proceso Node, ~1150 líneas</text>
+    <rect class="box in" x="548" y="194" width="244" height="36" rx="4"/>
+    <text x="670" y="217" text-anchor="middle">Express REST /api/* (sin uso del portal)</text>
+    <rect class="box in" x="548" y="238" width="244" height="36" rx="4"/>
+    <text x="670" y="261" text-anchor="middle">WebSocket :3000 (portal)</text>
+    <rect class="box in" x="548" y="282" width="244" height="36" rx="4"/>
+    <text x="670" y="305" text-anchor="middle">Aedes · broker MQTT :1883</text>
+    <rect class="box in" x="548" y="330" width="118" height="50" rx="4"/>
+    <text class="t" x="607" y="351" text-anchor="middle">SQLite</text>
+    <text class="m" x="607" y="369" text-anchor="middle">devices.db</text>
+    <rect class="box in" x="674" y="330" width="118" height="50" rx="4"/>
+    <text class="t" x="733" y="351" text-anchor="middle">En memoria</text>
+    <text class="s" x="733" y="369" text-anchor="middle">info · link codes</text>
+
+    <rect class="box" x="530" y="420" width="280" height="56" rx="6"/>
+    <text class="t" x="670" y="444" text-anchor="middle">tools/SysLogServer</text>
+    <text class="m" x="670" y="464" text-anchor="middle">UDP 5140 · IP de LAN fija</text>
+    <text class="s" x="670" y="502" text-anchor="middle">todo se levanta a mano, sin systemd</text>
+
+    <!-- dispositivos -->
+    <rect class="box" x="956" y="154" width="130" height="230" rx="6"/>
+    <rect class="box" x="948" y="162" width="130" height="230" rx="6"/>
+    <rect class="box" x="940" y="170" width="130" height="230" rx="6"/>
+    <text class="t" x="1005" y="196" text-anchor="middle">ESP8266</text>
+    <text class="s" x="1005" y="214" text-anchor="middle">ESP-12E / NodeMCU</text>
+    <text class="m" x="1005" y="244" text-anchor="middle">board · timer</text>
+    <text class="m" x="1005" y="262" text-anchor="middle">thm · temp</text>
+    <text class="m" x="1005" y="280" text-anchor="middle">full · base</text>
+    <text class="m" x="1005" y="298" text-anchor="middle">pcf-test</text>
+    <text class="s" x="1005" y="330" text-anchor="middle">UI Preact</text>
+    <text class="s" x="1005" y="346" text-anchor="middle">en LittleFS</text>
+    <text class="s" x="1005" y="378" text-anchor="middle">NTP · RTC opcional</text>
+
+    <!-- flechas -->
+    <line class="ln" x1="200" y1="92" x2="257" y2="92" marker-end="url(#d1)"/>
+    <text class="s" x="229" y="84" text-anchor="middle">HTTPS</text>
+    <line class="ln" x1="480" y1="84" x2="527" y2="88" marker-end="url(#d1)"/>
+    <polyline class="ln" points="480,122 496,122 496,256 545,256" marker-end="url(#d1)"/>
+    <text class="m" x="488" y="184" text-anchor="end">WSS</text>
+    <text class="s" x="488" y="200" text-anchor="end">?token=JWT</text>
+    <line class="ln" x1="110" y1="124" x2="258" y2="318" marker-end="url(#d1)"/>
+    <text class="s" x="168" y="232" text-anchor="end">login</text>
+    <line class="ln" x1="530" y1="332" x2="483" y2="332" marker-end="url(#d1)"/>
+    <text class="s" x="506" y="324" text-anchor="middle">JWKS</text>
+    <line class="ln c" x1="938" y1="300" x2="795" y2="300" marker-end="url(#d1c)"/>
+    <text class="c" x="885" y="290" text-anchor="middle">MQTT :1883</text>
+    <text class="c" x="885" y="318" text-anchor="middle">sin TLS, sin auth</text>
+    <text class="s" x="885" y="336" text-anchor="middle">DNS directo +</text>
+    <text class="s" x="885" y="350" text-anchor="middle">port-forward</text>
+    <line class="ln d" x1="940" y1="388" x2="813" y2="444" marker-end="url(#d1)"/>
+    <text class="s" x="892" y="440" text-anchor="middle">syslog UDP</text>
+    <polyline class="ln" points="110,494 110,560 1005,560 1005,403" marker-end="url(#d1)"/>
+    <text class="s" x="560" y="552" text-anchor="middle">HTTP local: AP + portal cautivo (Wi-Fi, hora, alarmas, código de vinculación)</text>
+  </svg>
+  </div>
+  <figcaption>Todo el lado servidor corre en una PC de casa. El navegador entra por Cloudflare Tunnel; los dispositivos llegan al broker por TCP plano al puerto 1883 abierto en el router (en rojo: el único tramo expuesto sin TLS ni credenciales). El estado vivo de los devices (última lectura, códigos de vinculación) está en memoria y se pierde al reiniciar.</figcaption>
+</figure>
+
+<!-- ───────────────────────────── FIRMWARE ───────────────────────────── -->
+<h2 id="firmware">Firmware: plataforma + módulos</h2>
+<div class="prose">
+  <p>El firmware es la parte más madura. <code>lib/ppc-base</code> resuelve todo lo común (Wi-Fi con portal cautivo, MQTT, servidor web, reloj, salidas) y cada tipo de device se arma sumando módulos con arquitectura hexagonal (servicio + puerto + adapters HTTP/MQTT). Esa separación es lo que hace barata una migración del lado nube: sólo cambian los adapters MQTT.</p>
+</div>
+<figure>
+  <div class="scroll">
+  <svg class="dg" viewBox="0 0 1100 480" role="img" aria-label="Capas del firmware: siete entry points registran módulos Timer, THM y Temp sobre la plataforma ppc-base, que maneja Wi-Fi, web, MQTT, reloj, salidas, almacenamiento y log sobre el hardware. ACS712 y LDR existen en la placa pero no tienen firmware.">
+    <defs>
+      <marker id="d2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd" d="M0,0 L10,5 L0,10 z"/></marker>
+    </defs>
+    <!-- fila 1: entry points -->
+    <text class="h" x="20" y="50">ENTRY POINTS</text>
+    <text class="m" x="20" y="66">src/devices/</text>
+    <g>
+      <rect class="box" x="170" y="34" width="122" height="38" rx="5"/><text class="m" x="231" y="58" text-anchor="middle">base</text>
+      <rect class="box" x="300" y="34" width="122" height="38" rx="5"/><text class="m" x="361" y="58" text-anchor="middle">timer</text>
+      <rect class="box" x="430" y="34" width="122" height="38" rx="5"/><text class="m" x="491" y="58" text-anchor="middle">thm</text>
+      <rect class="box" x="560" y="34" width="122" height="38" rx="5"/><text class="m" x="621" y="58" text-anchor="middle">temp</text>
+      <rect class="box" x="690" y="34" width="122" height="38" rx="5"/><text class="m" x="751" y="58" text-anchor="middle">full</text>
+      <rect class="box acc" x="820" y="34" width="122" height="38" rx="5"/><text class="m" x="881" y="58" text-anchor="middle">board</text>
+      <rect class="box" x="950" y="34" width="122" height="38" rx="5"/><text class="m" x="1011" y="58" text-anchor="middle">pcf-test</text>
+    </g>
+    <line class="ln" x1="625" y1="74" x2="625" y2="98" marker-end="url(#d2)"/>
+    <text class="m" x="636" y="91">app.addModule(...)</text>
+
+    <!-- fila 2: módulos -->
+    <text class="h" x="20" y="146">MÓDULOS</text>
+    <text class="m" x="20" y="162">lib/ppc-*</text>
+    <text class="s" x="20" y="180">hasta 4 por device</text>
+    <g>
+      <rect class="box" x="170" y="102" width="290" height="124" rx="6"/>
+      <text class="t" x="185" y="124">TimerModule</text>
+      <text class="s" x="185" y="142">relés · alarmas por día · estado persistido</text>
+      <rect class="box in" x="185" y="160" width="80" height="44" rx="4"/><text x="225" y="186" text-anchor="middle">service</text>
+      <rect class="box in" x="275" y="160" width="80" height="44" rx="4"/><text x="315" y="186" text-anchor="middle">RelayPort</text>
+      <rect class="box in" x="365" y="160" width="80" height="44" rx="4"/><text x="405" y="186" text-anchor="middle">HTTP/MQTT</text>
+
+      <rect class="box" x="480" y="102" width="290" height="124" rx="6"/>
+      <text class="t" x="495" y="124">ThmModule</text>
+      <text class="s" x="495" y="142">DHT22 · VPD · etapa de cultivo</text>
+      <rect class="box in" x="495" y="160" width="80" height="44" rx="4"/><text x="535" y="186" text-anchor="middle">service</text>
+      <rect class="box in" x="585" y="160" width="80" height="44" rx="4"/><text x="625" y="186" text-anchor="middle">SensorPort</text>
+      <rect class="box in" x="675" y="160" width="80" height="44" rx="4"/><text x="715" y="186" text-anchor="middle">HTTP/MQTT</text>
+
+      <rect class="box" x="790" y="102" width="290" height="124" rx="6"/>
+      <text class="t" x="805" y="124">TempModule</text>
+      <text class="s" x="805" y="142">DS18B20 (1-Wire)</text>
+      <rect class="box in" x="805" y="160" width="80" height="44" rx="4"/><text x="845" y="186" text-anchor="middle">service</text>
+      <rect class="box in" x="895" y="160" width="80" height="44" rx="4"/><text x="935" y="186" text-anchor="middle">TempPort</text>
+      <rect class="box in" x="985" y="160" width="80" height="44" rx="4"/><text x="1025" y="186" text-anchor="middle">HTTP/MQTT</text>
+    </g>
+    <line class="ln" x1="625" y1="228" x2="625" y2="254" marker-end="url(#d2)"/>
+    <text class="m" x="636" y="246">inyección: mqtt, logger, deviceId</text>
+
+    <!-- fila 3: plataforma -->
+    <text class="h" x="20" y="290">PLATAFORMA</text>
+    <text class="m" x="20" y="306">lib/ppc-base</text>
+    <rect class="box" x="170" y="258" width="910" height="124" rx="6"/>
+    <text class="t" x="185" y="280">PpcApplication + Runtime</text>
+    <text class="s" x="372" y="280">init() → addModule() → start() → loop()</text>
+    <g>
+      <rect class="box in" x="185" y="292" width="120" height="76" rx="4"/>
+      <text class="t" x="245" y="314" text-anchor="middle">PpcConnection</text>
+      <text class="s" x="245" y="334" text-anchor="middle">Wi-Fi AP + STA</text>
+      <text class="s" x="245" y="352" text-anchor="middle">portal cautivo</text>
+
+      <rect class="box in" x="313" y="292" width="120" height="76" rx="4"/>
+      <text class="t" x="373" y="314" text-anchor="middle">WebServer</text>
+      <text class="s" x="373" y="334" text-anchor="middle">SPA + API base</text>
+      <text class="s" x="373" y="352" text-anchor="middle">/link-code</text>
+
+      <rect class="box in" x="441" y="292" width="120" height="76" rx="4"/>
+      <text class="t" x="501" y="314" text-anchor="middle">MqttClient</text>
+      <text class="s" x="501" y="334" text-anchor="middle">presence + LWT</text>
+      <text class="s" x="501" y="352" text-anchor="middle">link code c/5 min</text>
+
+      <rect class="box in" x="569" y="292" width="120" height="76" rx="4"/>
+      <text class="t" x="629" y="314" text-anchor="middle">Clock</text>
+      <text class="s" x="629" y="334" text-anchor="middle">reloj en RAM</text>
+      <text class="s" x="629" y="352" text-anchor="middle">NTP · RTC · manual</text>
+
+      <rect class="box in" x="697" y="292" width="120" height="76" rx="4"/>
+      <text class="t" x="757" y="314" text-anchor="middle">DigitalOutput</text>
+      <text class="s" x="757" y="334" text-anchor="middle">GPIO | PCF8574</text>
+      <text class="s" x="757" y="352" text-anchor="middle">boot sin flicker</text>
+
+      <rect class="box in" x="825" y="292" width="120" height="76" rx="4"/>
+      <text class="t" x="885" y="314" text-anchor="middle">Storage</text>
+      <text class="s" x="885" y="334" text-anchor="middle">LittleFS · JSON</text>
+      <text class="s" x="885" y="352" text-anchor="middle">alarmas · salidas</text>
+
+      <rect class="box in" x="953" y="292" width="120" height="76" rx="4"/>
+      <text class="t" x="1013" y="314" text-anchor="middle">Log</text>
+      <text class="s" x="1013" y="334" text-anchor="middle">Serial</text>
+      <text class="s" x="1013" y="352" text-anchor="middle">syslog UDP</text>
+    </g>
+    <line class="ln" x1="625" y1="384" x2="625" y2="408" marker-end="url(#d2)"/>
+    <text class="m" x="636" y="401">I2C · 1-Wire · GPIO</text>
+
+    <!-- fila 4: hardware -->
+    <text class="h" x="20" y="436">HARDWARE</text>
+    <g>
+      <rect class="box" x="170" y="412" width="122" height="48" rx="5"/><text class="t" x="231" y="433" text-anchor="middle">ESP8266</text><text class="s" x="231" y="450" text-anchor="middle">80 KB RAM</text>
+      <rect class="box" x="300" y="412" width="122" height="48" rx="5"/><text class="t" x="361" y="433" text-anchor="middle">PCF8574</text><text class="s" x="361" y="450" text-anchor="middle">0x20 placa · 0x27</text>
+      <rect class="box" x="430" y="412" width="122" height="48" rx="5"/><text class="t" x="491" y="433" text-anchor="middle">Relés</text><text class="s" x="491" y="450" text-anchor="middle">3 a 8 canales</text>
+      <rect class="box" x="560" y="412" width="122" height="48" rx="5"/><text class="t" x="621" y="433" text-anchor="middle">DS1307</text><text class="s" x="621" y="450" text-anchor="middle">opcional</text>
+      <rect class="box" x="690" y="412" width="122" height="48" rx="5"/><text class="t" x="751" y="433" text-anchor="middle">DHT22</text><text class="s" x="751" y="450" text-anchor="middle">temp + humedad</text>
+      <rect class="box" x="820" y="412" width="122" height="48" rx="5"/><text class="t" x="881" y="433" text-anchor="middle">DS18B20</text><text class="s" x="881" y="450" text-anchor="middle">temp</text>
+      <rect class="box ghost" x="950" y="412" width="122" height="48" rx="5"/><text class="t" x="1011" y="433" text-anchor="middle">ACS712 · LDR</text><text class="c" x="1011" y="450" text-anchor="middle">sin firmware</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption>Cada entry point arma su device con la misma plataforma. <code>board</code> (resaltado) es la placa propia: ESP-12E + PCF8574 en 0x20 + RTC + DHT22. Su sensor de corriente ACS712 y el LDR están en el hardware pero el firmware todavía no los lee.</figcaption>
+</figure>
+
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Entorno PlatformIO</th><th>Placa</th><th>Módulos</th><th>UI embebida</th><th>RAM</th><th>Flash</th><th>Nota</th></tr></thead>
+  <tbody>
+    <tr><td><code>ppc-base</code></td><td>nodemcuv2</td><td>ninguno</td><td>web-vite-preact</td><td class="num">44,1 %</td><td class="num">40,0 %</td><td>sólo plataforma</td></tr>
+    <tr><td><code>ppc-timer</code></td><td>esp12e</td><td>Timer (3 relés, PCF 0x27)</td><td>web-vite-timer</td><td class="num">46,0 %</td><td class="num">42,8 %</td><td>env por defecto; UI sin página de código</td></tr>
+    <tr><td><code>ppc-thm</code></td><td>nodemcuv2</td><td>THM (DHT22 en D2)</td><td>web-vite-thm</td><td class="num">44,9 %</td><td class="num">40,8 %</td><td>UI sin página de código</td></tr>
+    <tr><td><code>ppc-temp</code></td><td>nodemcuv2</td><td>Temp (DS18B20 en D4)</td><td>web-vite-temp</td><td class="num">44,7 %</td><td class="num">40,8 %</td><td>UI sin página de código</td></tr>
+    <tr><td><code>ppc-full</code></td><td>nodemcuv2</td><td>Timer + THM + Temp</td><td>web-vite-full</td><td class="num">47,3 %</td><td class="num">44,2 %</td><td>3 módulos publican al mismo topic <code>info</code></td></tr>
+    <tr><td><code>ppc-board</code></td><td>esp12e</td><td>Timer (3, PCF 0x20) + THM (GPIO2)</td><td>web-vite-full</td><td class="num">46,8 %</td><td class="num">43,6 %</td><td>placa custom</td></tr>
+    <tr><td><code>ppc-pcf-test</code></td><td>nodemcuv2</td><td>Timer (8 salidas, PCF 0x27)</td><td>web-vite-timer</td><td class="num">46,0 %</td><td class="num">42,8 %</td><td>banco de pruebas, se reporta como <code>timer</code></td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note prose">Builds de hoy con <code>pio run</code>. Hay 5 copias de la UI embebida (<code>web-vite-*</code>) mantenidas a mano; sólo <code>preact</code> y <code>full</code> tienen la página del código de vinculación, así que un device <code>timer</code>, <code>thm</code> o <code>temp</code> no puede mostrarlo localmente.</p>
+
+<!-- ───────────────────────────── MQTT ───────────────────────────── -->
+<h2 id="mqtt">Contrato MQTT y flujos</h2>
+<div class="prose">
+  <p>Todo pasa por <code>devices/{id}/…</code>, donde <code>{id}</code> es la MAC sin dos puntos. El backend no es un cliente MQTT: escucha los eventos del broker Aedes embebido y publica directo en él. El portal nunca habla MQTT; usa un WebSocket propio con mensajes JSON.</p>
+</div>
+<figure>
+  <div class="scroll">
+  <svg class="dg" viewBox="0 0 1100 640" role="img" aria-label="Diagrama de secuencia: el device se conecta con LWT y publica presencia y código; el usuario vincula por código desde el portal; luego el portal pide lecturas y controla salidas pasando por el backend, que traduce WebSocket a MQTT.">
+    <defs>
+      <marker id="d3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd" d="M0,0 L10,5 L0,10 z"/></marker>
+    </defs>
+    <!-- bandas de fase -->
+    <rect class="band" x="10" y="78" width="1080" height="148" rx="4"/>
+    <rect class="band" x="10" y="388" width="1080" height="236" rx="4"/>
+    <text class="h" x="20" y="96">CONEXIÓN</text>
+    <text class="h" x="20" y="252">VINCULACIÓN</text>
+    <text class="h" x="20" y="406">LECTURA Y CONTROL</text>
+
+    <!-- participantes -->
+    <rect class="box" x="140" y="20" width="200" height="40" rx="6"/><text class="t" x="240" y="45" text-anchor="middle">ESP8266</text>
+    <rect class="box" x="450" y="20" width="200" height="40" rx="6"/><text class="t" x="550" y="45" text-anchor="middle">ppc-backend (Aedes + WS)</text>
+    <rect class="box" x="760" y="20" width="200" height="40" rx="6"/><text class="t" x="860" y="45" text-anchor="middle">Portal (navegador)</text>
+    <line class="life" x1="240" y1="60" x2="240" y2="630"/>
+    <line class="life" x1="550" y1="60" x2="550" y2="630"/>
+    <line class="life" x1="860" y1="60" x2="860" y2="630"/>
+
+    <!-- conexión -->
+    <line class="ln" x1="240" y1="112" x2="547" y2="112" marker-end="url(#d3)"/>
+    <text class="m" x="395" y="105" text-anchor="middle">CONNECT · LWT presence offline</text>
+    <line class="ln" x1="240" y1="146" x2="547" y2="146" marker-end="url(#d3)"/>
+    <text class="m" x="395" y="139" text-anchor="middle">presence {online} · retain</text>
+    <text class="s" x="560" y="140">upsert en SQLite</text>
+    <line class="ln" x1="550" y1="176" x2="857" y2="176" marker-end="url(#d3)"/>
+    <text class="m" x="705" y="169" text-anchor="middle">WS device_list</text>
+    <line class="ln" x1="240" y1="208" x2="547" y2="208" marker-end="url(#d3)"/>
+    <text class="m" x="395" y="201" text-anchor="middle">link_code {code} · cada 5 min</text>
+    <text class="s" x="560" y="214">guardado en memoria, vence a los 10 min</text>
+
+    <!-- vinculación -->
+    <line class="ln" x1="860" y1="268" x2="553" y2="268" marker-end="url(#d3)"/>
+    <text class="m" x="705" y="261" text-anchor="middle">WS link_device_by_code {code}</text>
+    <text class="s" x="540" y="296" text-anchor="end">busca el código y hace</text>
+    <text class="m" x="560" y="296">UPDATE devices SET user_id</text>
+    <line class="ln" x1="550" y1="326" x2="243" y2="326" marker-end="url(#d3)"/>
+    <text class="m" x="395" y="319" text-anchor="middle">link {linked, user_id}</text>
+    <text class="s" x="230" y="344" text-anchor="end">el device sólo lo loguea</text>
+    <line class="ln" x1="550" y1="362" x2="857" y2="362" marker-end="url(#d3)"/>
+    <text class="m" x="705" y="355" text-anchor="middle">WS link_result + device_list</text>
+
+    <!-- lectura y control -->
+    <line class="ln" x1="860" y1="424" x2="553" y2="424" marker-end="url(#d3)"/>
+    <text class="m" x="705" y="417" text-anchor="middle">WS request_device_info</text>
+    <line class="ln" x1="550" y1="452" x2="243" y2="452" marker-end="url(#d3)"/>
+    <text class="m" x="395" y="445" text-anchor="middle">request_info</text>
+    <line class="ln" x1="240" y1="480" x2="547" y2="480" marker-end="url(#d3)"/>
+    <text class="m" x="395" y="473" text-anchor="middle">info × N módulos (mismo topic)</text>
+    <text class="s" x="560" y="486">merge en memoria</text>
+    <line class="ln" x1="550" y1="508" x2="857" y2="508" marker-end="url(#d3)"/>
+    <text class="m" x="705" y="501" text-anchor="middle">WS device_info (sólo al dueño)</text>
+    <line class="ln" x1="860" y1="540" x2="553" y2="540" marker-end="url(#d3)"/>
+    <text class="m" x="705" y="533" text-anchor="middle">WS control_digital_output</text>
+    <line class="ln" x1="550" y1="568" x2="243" y2="568" marker-end="url(#d3)"/>
+    <text class="m" x="395" y="561" text-anchor="middle">control {output_id, state}</text>
+    <line class="ln" x1="240" y1="596" x2="547" y2="596" marker-end="url(#d3)"/>
+    <text class="m" x="395" y="589" text-anchor="middle">control_response</text>
+    <line class="ln" x1="550" y1="618" x2="857" y2="618" marker-end="url(#d3)"/>
+    <text class="m" x="705" y="611" text-anchor="middle">WS control_result</text>
+  </svg>
+  </div>
+  <figcaption>El backend traduce entre WebSocket (portal) y MQTT (devices) y valida la propiedad del device contra SQLite antes de reenviar lecturas o comandos. No guarda histórico: <code>info</code> se mergea en un mapa en memoria y se reenvía al dueño.</figcaption>
+</figure>
+
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Topic <span class="mono">devices/{id}/…</span></th><th>Sentido</th><th>Payload</th><th>Quién lo usa</th></tr></thead>
+  <tbody>
+    <tr><td><code>presence</code></td><td>device → nube</td><td><code>{device_id, device_name, device_type, status}</code>, retain + LWT</td><td>alta automática en SQLite, online/offline</td></tr>
+    <tr><td><code>info</code></td><td>device → nube</td><td>Timer: <code>{digitalOutputs[], alarms[], time}</code> · THM: <code>{temperature, humidity, vpd, stage, sensorOk}</code> · Temp: <code>{temperature, sensorOk}</code></td><td>cada módulo publica por separado; el backend mergea</td></tr>
+    <tr><td><code>request_info</code></td><td>nube → device</td><td>cualquiera</td><td>dispara un <code>info</code> por módulo</td></tr>
+    <tr><td><code>control</code></td><td>nube → device</td><td><code>{type:"digital_output", output_id, state}</code></td><td>TimerModule</td></tr>
+    <tr><td><code>control_response</code></td><td>device → nube</td><td><code>{success, output_id, state}</code></td><td>confirmación al portal</td></tr>
+    <tr><td><code>link_code</code></td><td>device → nube</td><td><code>{code}</code>, 6 caracteres, rota cada 5 min</td><td>vinculación por código</td></tr>
+    <tr><td><code>link</code> / <code>unlink</code> / <code>ack</code></td><td>ambos</td><td><code>{linked, user_id}</code>, <code>{jwt}</code> (flujo viejo)</td><td>el device sólo loguea; el backend también acepta <code>unlink</code> de cualquiera</td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ───────────────────────────── CAPACIDADES ───────────────────────────── -->
+<h2 id="capacidades">Qué tenemos y qué falta</h2>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Capacidad</th><th>En el device</th><th>En la nube</th><th>Comentario</th></tr></thead>
+  <tbody>
+    <tr><td>Alta de Wi-Fi (AP + portal cautivo, credenciales en flash)</td><td><span class="pill ok">sí</span></td><td>n/a</td><td>sólido, se mantiene en cualquier escenario</td></tr>
+    <tr><td>Control manual de salidas (relés por GPIO o PCF8574)</td><td><span class="pill ok">sí</span></td><td><span class="pill ok">sí</span></td><td>estado persistido, arranque sin parpadeo</td></tr>
+    <tr><td>Programación horaria (ON/OFF por día de semana)</td><td><span class="pill ok">sí</span></td><td><span class="pill warn">sólo lectura</span></td><td>corre local aunque no haya red; el portal no la edita</td></tr>
+    <tr><td>Reloj (RAM + NTP + RTC opcional + hora manual)</td><td><span class="pill ok">sí</span></td><td>n/a</td><td></td></tr>
+    <tr><td>Temperatura, humedad, VPD y etapa de cultivo</td><td><span class="pill ok">sí</span></td><td><span class="pill warn">último valor</span></td><td>se lee a pedido, no hay envío periódico</td></tr>
+    <tr><td>Presencia online / offline</td><td><span class="pill ok">sí</span></td><td><span class="pill ok">sí</span></td><td>LWT + retain + chequeo cada 60 s</td></tr>
+    <tr><td>Vinculación device ↔ usuario por código</td><td><span class="pill ok">sí</span></td><td><span class="pill ok">sí</span></td><td>insegura hoy (ver hallazgos)</td></tr>
+    <tr><td>Usuarios y login</td><td>n/a</td><td><span class="pill ok">sí</span></td><td>Clerk (instancia de test); "admin" sin rol real</td></tr>
+    <tr><td>Histórico de mediciones y gráficos</td><td>n/a</td><td><span class="pill no">no</span></td><td>la ganancia principal de OpenRemote</td></tr>
+    <tr><td>Reglas en la nube y alertas (mail, push)</td><td>n/a</td><td><span class="pill no">no</span></td><td>ej. avisar si el VPD sale de rango</td></tr>
+    <tr><td>Actualización de firmware remota (OTA)</td><td><span class="pill no">no</span></td><td><span class="pill no">no</span></td><td>hoy cada update es por USB</td></tr>
+    <tr><td>Corriente (ACS712) y luz (LDR) de la placa</td><td><span class="pill no">no</span></td><td><span class="pill no">no</span></td><td>hardware presente, sin código</td></tr>
+    <tr><td>Tests automáticos</td><td><span class="pill no">no</span></td><td><span class="pill no">no</span></td><td><code>test/</code> sólo tiene un README</td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ───────────────────────────── HALLAZGOS ───────────────────────────── -->
+<h2 id="hallazgos">Hallazgos de la revisión</h2>
+<div class="prose"><p>Los tres primeros hay que resolverlos antes de volver a exponer el sistema, se migre o no.</p></div>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Severidad</th><th>Hallazgo</th><th>Dónde</th><th>Qué hacer</th></tr></thead>
+  <tbody>
+    <tr><td><span class="pill crit">crítico</span></td><td>La <strong>secret key de Clerk</strong> está escrita en el firmware (ruta vieja <code>/link-device</code>). Va dentro de cada binario flasheado y está en el historial de git desde 2025.</td><td><code>lib/ppc-base/src/WebServer.cpp</code></td><td>Rotar la clave en Clerk ya. Borrar la ruta <code>/link-device</code>, que quedó reemplazada por el código de vinculación.</td></tr>
+    <tr><td><span class="pill crit">crítico</span></td><td><strong>Broker MQTT abierto a internet sin auth ni TLS.</strong> Cualquiera puede suscribirse a <code>devices/#</code> (lecturas y códigos de vinculación), publicar <code>control</code> (prender relés) o <code>unlink</code> (el backend desvincula sin chequear).</td><td><code>server-clerk.mjs</code>, <code>MqttClient.cpp</code></td><td>Usuario y clave por device en el broker + ACL por topic. TLS si la RAM lo permite (medir).</td></tr>
+    <tr><td><span class="pill crit">crítico</span></td><td><strong>Modo admin por query string</strong> (<code>?mode=admin</code>) sin chequear rol: cualquier usuario logueado ve todos los devices, los mails de los dueños y los códigos activos, y puede vincularse cualquier device libre.</td><td><code>server-clerk.mjs</code>, <code>verifyClient</code></td><td>Exigir un rol de Clerk (<code>publicMetadata.role</code>) para el modo admin.</td></tr>
+    <tr><td><span class="pill warn">alto</span></td><td>El código de vinculación es predecible: la semilla es el chip ID (los últimos 3 bytes de la MAC, que es el <code>device_id</code> público) XOR la ventana de uptime. Sin límite de intentos en el backend.</td><td><code>MqttClient::generateLinkCode</code></td><td>Usar el RNG por hardware del ESP (<code>os_random</code>) y limitar intentos por usuario.</td></tr>
+    <tr><td><span class="pill warn">alto</span></td><td>Todo el servidor corre en una PC de casa, levantado a mano, con el 1883 abierto en el router y dependencia de la IP pública.</td><td>infra</td><td>Si se queda así, como mínimo servicios systemd. Cualquier migración es una buena excusa para ir a un VPS.</td></tr>
+    <tr><td><span class="pill warn">medio</span></td><td>Sin histórico: la última lectura vive en memoria, los códigos también, y se pierden al reiniciar.</td><td><code>deviceInfoStore</code>, <code>linkCodeStore</code></td><td>Lo resuelve OpenRemote (datapoints en Postgres).</td></tr>
+    <tr><td><span class="pill warn">medio</span></td><td>En <code>full</code>/<code>board</code> cada módulo publica su JSON al mismo topic y el backend adivina de quién es <code>temperature</code> según qué otros campos vienen.</td><td><code>server-clerk.mjs</code>, rama <code>info</code></td><td>Un topic por módulo, o un atributo por valor (como en OpenRemote).</td></tr>
+    <tr><td><span class="pill no">deuda</span></td><td>5 UIs embebidas casi iguales copiadas a mano; 2 variantes del backend (<code>server.mjs</code> sin auth, desactualizado); syslog a una IP de LAN fija; docs de marzo.</td><td>varios</td><td>Una sola UI con páginas activadas por módulo; borrar <code>server.mjs</code>.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ───────────────────────────── OPENREMOTE ───────────────────────────── -->
+<h2 id="openremote">OpenRemote: cómo encaja</h2>
+<div class="prose">
+  <p>OpenRemote (licencia AGPL-3.0, última versión 1.34.0 de noviembre 2026) es un stack en Docker de 4 servicios: proxy, PostgreSQL, Keycloak y el Manager (Java). Modela todo como <em>assets</em> con atributos; cada cambio de atributo queda como datapoint con historia. Trae reglas (When-Then, Flow y Groovy), notificaciones, usuarios restringidos por asset y una API MQTT propia. Así se mapea lo que tenemos:</p>
+</div>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Hoy en PPC</th><th>En OpenRemote</th><th>Encaje</th></tr></thead>
+  <tbody>
+    <tr><td>Device (fila en SQLite) con <code>device_type</code></td><td>Asset de un tipo propio (ej. <code>PpcBoardAsset</code>) con atributos <code>temperature</code>, <code>humidity</code>, <code>vpd</code>, <code>output0..N</code>, <code>online</code></td><td><span class="pill ok">directo</span></td></tr>
+    <tr><td>Última lectura en memoria</td><td>Valor del atributo + datapoints históricos en Postgres</td><td><span class="pill ok">mejora</span></td></tr>
+    <tr><td>Usuario Clerk dueño del device (<code>user_id</code>)</td><td>Usuario restringido de Keycloak vinculado al asset: sólo ve sus assets y los atributos marcados</td><td><span class="pill ok">directo</span></td></tr>
+    <tr><td>Modo admin</td><td>Roles de realm (admin / usuario restringido); multi-tenant con realms</td><td><span class="pill ok">mejora</span></td></tr>
+    <tr><td>Portal Next.js (lista, detalle, toggle de salidas)</td><td>Manager UI (orientada a admin) e Insights para dashboards; o mantener un portal propio contra la API REST/WS de OpenRemote</td><td><span class="pill warn">a decidir</span></td></tr>
+    <tr><td>Alarmas horarias en el device</td><td>Se quedan en el device (siguen andando sin red). Las reglas When-Then con disparador horario sirven para lógica de nube, no para reemplazarlas</td><td><span class="pill acc">no migrar</span></td></tr>
+    <tr><td>Vinculación por código</td><td>No hay equivalente. El auto-provisioning es sólo X.509 (y desde 1.34.0 con desafío de clave privada), poco práctico en ESP8266</td><td><span class="pill crit">custom</span></td></tr>
+    <tr><td>OTA (hoy no existe)</td><td>Integración con Eclipse hawkBit como servicio aparte: rollouts escalonados y versión por device. Falta un cliente hawkBit (HTTP) en el firmware</td><td><span class="pill warn">integración</span></td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>Dos formas de conectar los devices</h3>
+<figure>
+  <div class="scroll">
+  <svg class="dg" viewBox="0 0 1100 560" role="img" aria-label="Comparación: en la opción A el firmware no cambia y OpenRemote lee el broker existente con su MQTT Agent; en la opción B el firmware habla la API MQTT de OpenRemote con credenciales por device. En ambas la vinculación por código es un servicio propio que usa la API REST.">
+    <defs>
+      <marker id="d4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd" d="M0,0 L10,5 L0,10 z"/></marker>
+      <marker id="d4a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="hd a" d="M0,0 L10,5 L0,10 z"/></marker>
+    </defs>
+    <line class="life" x1="550" y1="10" x2="550" y2="550"/>
+
+    <!-- Opción A -->
+    <g>
+      <text class="t" x="270" y="28" text-anchor="middle">Opción A · Puente</text>
+      <text class="s" x="270" y="46" text-anchor="middle">el firmware no cambia</text>
+      <rect class="box" x="150" y="66" width="240" height="52" rx="6"/>
+      <text class="t" x="270" y="88" text-anchor="middle">ESP8266 · firmware actual</text>
+      <text class="m" x="270" y="106" text-anchor="middle">devices/{id}/info · control</text>
+
+      <rect class="box acc" x="150" y="166" width="240" height="50" rx="6"/>
+      <text class="t" x="270" y="187" text-anchor="middle">Mosquitto o Aedes</text>
+      <text class="s" x="270" y="205" text-anchor="middle">broker propio, auth + ACL</text>
+      <rect class="box acc" x="150" y="256" width="240" height="50" rx="6"/>
+      <text class="t" x="270" y="277" text-anchor="middle">MQTT Agent de OpenRemote</text>
+      <text class="s" x="270" y="295" text-anchor="middle">un agent link por atributo</text>
+
+      <line class="ln a" x1="270" y1="118" x2="270" y2="163" marker-end="url(#d4a)"/>
+      <text class="s" x="280" y="146">publica JSON</text>
+      <line class="ln a" x1="270" y1="216" x2="270" y2="253" marker-end="url(#d4a)"/>
+      <text class="s" x="280" y="240">suscripción + filtro JSONPath</text>
+      <polyline class="ln a d" points="150,281 120,281 120,92 147,92" marker-end="url(#d4a)"/>
+      <text class="s" x="112" y="180" text-anchor="end">escritura:</text>
+      <text class="m" x="112" y="196" text-anchor="end">→ …/control</text>
+      <line class="ln" x1="270" y1="306" x2="270" y2="345" marker-end="url(#d4)"/>
+      <text class="s" x="280" y="330">escribe atributos</text>
+    </g>
+
+    <!-- Opción B -->
+    <g>
+      <text class="t" x="830" y="28" text-anchor="middle">Opción B · Nativo</text>
+      <text class="s" x="830" y="46" text-anchor="middle">nuevo adapter MQTT en ppc-base</text>
+      <rect class="box acc" x="710" y="66" width="240" height="52" rx="6"/>
+      <text class="t" x="830" y="88" text-anchor="middle">ESP8266 · adapter OpenRemote</text>
+      <text class="m" x="830" y="106" text-anchor="middle">{realm}/{clientId}/…</text>
+
+      <rect class="box acc" x="710" y="216" width="240" height="56" rx="6"/>
+      <text class="t" x="830" y="238" text-anchor="middle">API MQTT de OpenRemote</text>
+      <text class="s" x="830" y="258" text-anchor="middle">service user por device · 8883 TLS</text>
+
+      <line class="ln a" x1="790" y1="118" x2="790" y2="213" marker-end="url(#d4a)"/>
+      <text class="m" x="780" y="156" text-anchor="end">writeattributevalue/</text>
+      <text class="m" x="780" y="172" text-anchor="end">{attr}/{assetId}</text>
+      <line class="ln a d" x1="870" y1="216" x2="870" y2="121" marker-end="url(#d4a)"/>
+      <text class="m" x="880" y="156">attributevalue/</text>
+      <text class="m" x="880" y="172">+/{assetId}</text>
+      <line class="ln" x1="830" y1="272" x2="830" y2="345" marker-end="url(#d4)"/>
+      <text class="s" x="840" y="314">atributos</text>
+    </g>
+
+    <!-- parte común -->
+    <g>
+      <rect class="box" x="40" y="348" width="460" height="110" rx="8"/>
+      <text class="t" x="270" y="370" text-anchor="middle">OpenRemote Manager</text>
+      <rect class="box in" x="55" y="384" width="140" height="60" rx="4"/><text class="t" x="125" y="408" text-anchor="middle">Assets</text><text class="s" x="125" y="426" text-anchor="middle">+ histórico (Postgres)</text>
+      <rect class="box in" x="200" y="384" width="140" height="60" rx="4"/><text class="t" x="270" y="408" text-anchor="middle">Reglas</text><text class="s" x="270" y="426" text-anchor="middle">alertas · mail · push</text>
+      <rect class="box in" x="345" y="384" width="140" height="60" rx="4"/><text class="t" x="415" y="408" text-anchor="middle">Keycloak</text><text class="s" x="415" y="426" text-anchor="middle">usuarios restringidos</text>
+      <rect class="box" x="150" y="490" width="240" height="50" rx="6"/>
+      <text class="t" x="270" y="511" text-anchor="middle">Servicio de claim (propio)</text>
+      <text class="s" x="270" y="529" text-anchor="middle">código → vincula usuario ↔ asset</text>
+      <line class="ln" x1="270" y1="490" x2="270" y2="461" marker-end="url(#d4)"/>
+      <text class="m" x="280" y="480">REST</text>
+    </g>
+    <g>
+      <rect class="box" x="600" y="348" width="460" height="110" rx="8"/>
+      <text class="t" x="830" y="370" text-anchor="middle">OpenRemote Manager</text>
+      <rect class="box in" x="615" y="384" width="140" height="60" rx="4"/><text class="t" x="685" y="408" text-anchor="middle">Assets</text><text class="s" x="685" y="426" text-anchor="middle">+ histórico (Postgres)</text>
+      <rect class="box in" x="760" y="384" width="140" height="60" rx="4"/><text class="t" x="830" y="408" text-anchor="middle">Reglas</text><text class="s" x="830" y="426" text-anchor="middle">alertas · mail · push</text>
+      <rect class="box in" x="905" y="384" width="140" height="60" rx="4"/><text class="t" x="975" y="408" text-anchor="middle">Keycloak</text><text class="s" x="975" y="426" text-anchor="middle">usuarios restringidos</text>
+      <rect class="box" x="710" y="490" width="240" height="50" rx="6"/>
+      <text class="t" x="830" y="511" text-anchor="middle">Servicio de claim (propio)</text>
+      <text class="s" x="830" y="529" text-anchor="middle">código → vincula usuario ↔ asset</text>
+      <line class="ln" x1="830" y1="490" x2="830" y2="461" marker-end="url(#d4)"/>
+      <text class="m" x="840" y="480">REST</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption>Lo que cambia entre opciones está en verde: en A hay un broker intermedio y un mapeo atributo por atributo; en B el device habla directo con OpenRemote y cada device tiene su propio usuario de servicio. La parte de abajo es igual en ambas, incluida la vinculación por código, que sigue siendo nuestra.</figcaption>
+</figure>
+
+<div class="tablewrap">
+<table>
+  <thead><tr><th></th><th>A · Puente</th><th>B · Nativo</th></tr></thead>
+  <tbody>
+    <tr><td>Cambios en firmware</td><td>ninguno</td><td>adapter MQTT nuevo en <code>ppc-base</code>; los módulos publican un atributo por valor en vez de un JSON agregado</td></tr>
+    <tr><td>Alta de un device</td><td>script REST: crear asset + un agent link por atributo + usuario en el broker</td><td>al flashear: script crea asset + service user y graba las credenciales en LittleFS</td></tr>
+    <tr><td>Seguridad</td><td>depende de nuestro broker (ACL por device)</td><td>OpenRemote controla qué atributos puede escribir cada service user</td></tr>
+    <tr><td>Piezas a operar</td><td>OpenRemote + broker propio</td><td>sólo OpenRemote</td></tr>
+    <tr><td>Riesgo principal</td><td>la doc del MQTT Agent es escasa ("no extensive documentation yet")</td><td>TLS en ESP8266: BearSSL consume RAM y hoy estamos en 44–47 %; hay que medirlo</td></tr>
+    <tr><td>Sirve para</td><td>prueba de concepto rápida, sin reflashear</td><td>la arquitectura final</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>Costos y riesgos de adoptar OpenRemote</h3>
+<ul class="prose">
+  <li><strong>Licencia AGPL-3.0.</strong> Si se ofrece como servicio a terceros con modificaciones al código de OpenRemote, esas modificaciones se tienen que publicar. Extender con tipos de asset propios en un proyecto custom es el uso previsto, pero conviene confirmarlo si PPC va a ser un producto comercial.</li>
+  <li><strong>Stack más pesado.</strong> Java + Keycloak + Postgres contra el proceso Node actual. No hay mínimo de RAM documentado; para una PoC alcanza la misma PC, para producción pensar en un VPS.</li>
+  <li><strong>Usuarios.</strong> Pasar de Clerk a Keycloak implica migrar cuentas (hoy son de test, así que el costo real es bajo) y configurar el registro. Verificado en la PoC: el realm de OpenRemote tiene <code>registrationAllowed</code>, y Keycloak puede asignar el rol de usuario restringido a cada usuario nuevo. Falta SMTP para verificación y recuperación de contraseña.</li>
+  <li><strong>UX del usuario final.</strong> El Manager está pensado para operadores. Para el cultivador probablemente sigamos queriendo un portal propio, más chico, contra la API de OpenRemote.</li>
+  <li><strong>Lo que sigue siendo nuestro:</strong> vinculación por código, el cliente OTA en el firmware y todo el firmware.</li>
+</ul>
+
+<div class="aside prose">
+  <p><strong>Por qué no ThingsBoard.</strong> Técnicamente encajaba muy bien: trae <em>device claiming</em> (casi nuestro flujo de código) y OTA. Pero desde la 4.4 unificó sus ediciones bajo Business Source License 1.1. El uso en producción queda atado a una licencia o al registro en su Community Grant, y cada versión tarda 4 años en volver a Apache. La única línea que sigue en Apache 2.0 es la 4.3 LTS, que recibe parches de seguridad sólo hasta el 20 de julio de 2027. Construir sobre una rama que se congela en ocho meses, o sobre una licencia que no es open source, es peor apuesta que la AGPL de OpenRemote. Por eso la decisión es OpenRemote: la vinculación por código es nuestra y la OTA va por su integración con hawkBit.</p>
+</div>
+
+<!-- ───────────────────────────── PLAN ───────────────────────────── -->
+<h2 id="plan">Plan propuesto</h2>
+<div class="phases">
+  <div class="phase">
+    <div class="when">Antes de nada</div>
+    <h3>Fase 0 · Cerrar agujeros</h3>
+    <ul>
+      <li>Rotar la secret key de Clerk y borrar <code>/link-device</code> del firmware.</li>
+      <li>Rol real para el modo admin.</li>
+      <li>Código de vinculación con RNG por hardware.</li>
+      <li>Pushear la rama (14 commits sin subir).</li>
+    </ul>
+  </div>
+  <div class="phase">
+    <div class="when">PoC, sin reflashear</div>
+    <h3>Fase 1 · OpenRemote en paralelo (opción A)</h3>
+    <ul>
+      <li><code>docker compose</code> de OpenRemote + Mosquitto con auth en la PC.</li>
+      <li>Una <code>ppc-board</code> mapeada por MQTT Agent: temp, humedad, VPD, 3 salidas.</li>
+      <li>Criterio de salida: histórico graficado, una regla de alerta de VPD por mail, un usuario restringido que sólo ve su placa y controla un relé.</li>
+    </ul>
+  </div>
+  <div class="phase">
+    <div class="when">Si la PoC convence</div>
+    <h3>Fase 2 · Nativo (opción B)</h3>
+    <ul>
+      <li>Adapter OpenRemote en <code>ppc-base</code>; un atributo por valor, sin merge en el backend.</li>
+      <li>Credenciales por device al flashear; medir RAM con TLS.</li>
+      <li>Servicio de claim chico que reemplaza a <code>server-clerk.mjs</code>.</li>
+      <li>Decidir portal: Manager + Insights o portal propio sobre la API.</li>
+    </ul>
+  </div>
+</div>
+
+<footer>
+  <p>Fuentes: código del repo en <code>feat/base-platform</code>; builds y chequeos ejecutados el 14 nov 2026; documentación de OpenRemote 1.34.0: <a href="https://docs.openremote.io/docs/user-guide/manager-apis">Manager APIs (MQTT)</a>, <a href="https://docs.openremote.io/docs/user-guide/gateways-and-devices/connect-esp32-or-esp8266-using-mqtt">ESP32/ESP8266 por MQTT</a>, <a href="https://docs.openremote.io/docs/user-guide/gateways-and-devices/auto-provisioning">auto-provisioning</a>, <a href="https://docs.openremote.io/docs/user-guide/agents-protocols/mqtt">MQTT Agent</a>, <a href="https://docs.openremote.io/docs/user-guide/identity-and-security/asset-security">usuarios restringidos</a>, <a href="https://docs.openremote.io/docs/user-guide/rules-and-forecasting/when-then-rules">reglas When-Then</a>, <a href="https://github.com/openremote/core">repositorio y releases</a>, <a href="https://docs.openremote.io/docs/user-guide/gateways-and-devices/firmware-updating-with-hawkbit">OTA con hawkBit</a>. Licencia de ThingsBoard: <a href="https://thingsboard.io/blog/one-thingsboard-source-available/">anuncio de la unificación bajo BSL 1.1</a>, <a href="https://thingsboard.io/docs/releases/releases-table/">tabla de releases (fin de soporte de 4.3 LTS)</a>.</p>
+</footer>
+</main>
+</body>
+</html>
