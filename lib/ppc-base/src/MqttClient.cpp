@@ -29,6 +29,14 @@ void MqttClient::loop() {
 
     if (wifiState == CONNECTED) {
         if (!mqttClient.connected()) {
+            // Se cayó MQTT con el Wi-Fi arriba (reinicio del broker, corte
+            // breve, keepalive vencido). Sin esto el estado quedaba en
+            // CONNECTED y no se reintentaba nunca.
+            if (state == MqttState::CONNECTED) {
+                logger.logf(LOG_WARNING, "MQTT connection lost (rc=%d), reconnecting",
+                            mqttClient.state());
+                state = MqttState::DISCONNECTED;
+            }
             unsigned long currentTime = millis();
             if (state == MqttState::DISCONNECTED &&
                 (currentTime - lastConnectionAttempt >= connectionRetryInterval)) {
@@ -111,7 +119,8 @@ void MqttClient::attemptConnect() {
             nullptr,
             willTopic.c_str(),
             0,
-            false,
+            true,  // retenido, como el "online": si no, quien se suscribe
+                   // después de una caída recibe el "online" viejo
             willPayload.c_str()
         );
     } else {

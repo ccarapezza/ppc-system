@@ -59,7 +59,8 @@ void PpcConnection::disconnectNetwork() {
 
 void PpcConnection::connectToNetwork(const char* ssid, const char* password/*, void(*func)()*/)
 {
-    logger.logf(LOG_INFO, "Connecting to %s: Password: %s", ssid, password);
+    // Nunca loguear la clave: sale por serie y por syslog en la red
+    logger.logf(LOG_INFO, "Connecting to %s", ssid);
     _ssid = ssid;
     _pass = password;
     //_jobcallback = func;
