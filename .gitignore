@@ -4,6 +4,5 @@ data
 web/node_modules
 PPC-*.zip
 
-# OpenRemote PoC: secretos locales y datos de Keycloak
+# OpenRemote: secretos locales (deployment/ sí se versiona: tiene la marca PPC)
 infra/openremote/.env
-infra/openremote/deployment/

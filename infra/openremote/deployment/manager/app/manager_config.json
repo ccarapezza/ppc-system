@@ -1,0 +1,33 @@
+{
+  "realms": {
+    "default": {
+      "appTitle": "PPC",
+      "logo": "/api/master/configuration/manager/image/default/logo.svg",
+      "logoMobile": "/api/master/configuration/manager/image/default/logoMobile.svg",
+      "favicon": "/api/master/configuration/manager/image/default/favicon.svg",
+      "styles": ":host > * {--or-app-color4: #155799; --or-header-logo-height: 30px; --or-header-logo-margin: 10px 32px 10px 16px;}"
+    },
+    "ppc": {
+      "language": "es",
+      "headers": [
+        "assets",
+        "rules",
+        "services",
+        "insights",
+        "gatewayConnection",
+        "gatewayTunnel",
+        "language",
+        "logs",
+        "notifications",
+        "account",
+        "users",
+        "roles",
+        "realms",
+        "export",
+        "provisioning",
+        "appearance",
+        "logout"
+      ]
+    }
+  }
+}

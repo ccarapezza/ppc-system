@@ -1,8 +1,9 @@
 # OpenRemote para PPC (PoC Fase 1)
 #
 # Copia del docker-compose.yml oficial de OpenRemote 1.34.0
-# (https://raw.githubusercontent.com/openremote/core/1.34.0/docker-compose.yml)
-# sin cambios funcionales. Configuración en .env (ver .env.example).
+# (https://raw.githubusercontent.com/openremote/core/1.34.0/docker-compose.yml).
+# Único cambio: el manager monta deployment/manager/app, donde vive la marca
+# PPC (manager_config.json + imágenes). Configuración en .env (ver .env.example).
 #
 #   docker compose up -d        # levantar
 #   docker compose ps           # estado (tarda ~2 min en quedar healthy)
@@ -103,3 +104,5 @@ services:
       OR_SETUP_IMPORT_DEMO_AGENT_VELBUS:
     volumes:
       - manager-data:/storage
+      # Marca PPC (logo, colores, menú). El login de Keycloak también la lee.
+      - ./deployment/manager/app:/deployment/manager/app
