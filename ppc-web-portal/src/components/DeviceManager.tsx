@@ -18,7 +18,7 @@ const deviceTypeBadge: Record<DeviceType, { label: string; className: string }> 
 interface DeviceCardProps {
   device: Device;
   onLink: (deviceId: string) => void;
-  onUnlink: (deviceId: string) => void;
+  onUnlink: (deviceId: string) => Promise<unknown>;
   onViewDetails: (device: Device) => void;
   currentUserId?: string;
 }
@@ -40,6 +40,7 @@ const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLink, onUnlink, onVie
   };
 
   const handleUnlink = async () => {
+    if (!window.confirm(`¿Desvincular "${device.device_name}" de tu cuenta? Para volver a verla vas a necesitar el código de la placa.`)) return;
     setIsLoading(true);
     try {
       await onUnlink(device.device_id);
@@ -166,6 +167,8 @@ export const DeviceManager: React.FC = () => {
   const [showLinkModal, setShowLinkModal] = useState(false);
   const [linkCode, setLinkCode] = useState('');
   const [linkLoading, setLinkLoading] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const handleViewDetails = (device: Device) => {
     setSelectedDeviceId(device.device_id);
@@ -175,16 +178,25 @@ export const DeviceManager: React.FC = () => {
     setSelectedDeviceId(null);
   };
 
-  const handleLinkByCode = () => {
-    if (!linkCode.trim()) return;
+  const closeLinkModal = () => {
+    setShowLinkModal(false);
+    setLinkCode('');
+    setLinkError(null);
+  };
+
+  const handleLinkByCode = async () => {
+    if (linkCode.trim().length < 6 || linkLoading) return;
     setLinkLoading(true);
-    linkDeviceByCode(linkCode.trim());
-    // Reset after a brief delay (link_result will arrive via WS)
-    setTimeout(() => {
-      setLinkLoading(false);
-      setLinkCode('');
-      setShowLinkModal(false);
-    }, 2000);
+    setLinkError(null);
+    const result = await linkDeviceByCode(linkCode.trim());
+    setLinkLoading(false);
+    if (result.ok) {
+      closeLinkModal();
+      setNotice(`Placa "${result.name ?? 'nueva'}" vinculada a tu cuenta.`);
+      setTimeout(() => setNotice(null), 6000);
+    } else {
+      setLinkError(result.error);
+    }
   };
 
   const stats = {
@@ -237,6 +249,11 @@ export const DeviceManager: React.FC = () => {
               {error && (
                 <div className="bg-red-100 text-red-800 px-3 py-1 rounded-full text-sm">
                   {error}
+                </div>
+              )}
+              {notice && (
+                <div className="bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm">
+                  {notice}
                 </div>
               )}
             </div>
@@ -296,25 +313,28 @@ export const DeviceManager: React.FC = () => {
 
       {/* Modal de vinculación por código */}
       {showLinkModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-md mx-4">
             <h2 className="text-xl font-bold text-gray-900 mb-4">Vincular dispositivo</h2>
             <p className="text-sm text-gray-600 mb-4">
-              Ingresa el código de 6 caracteres que aparece en el portal web de tu dispositivo.
+              Ingresá el código de 6 caracteres que muestra la página de tu placa (sección Vincular). Cambia cada 5 minutos.
             </p>
             <input
               type="text"
               value={linkCode}
-              onChange={(e) => setLinkCode(e.target.value.toUpperCase().slice(0, 6))}
+              onChange={(e) => { setLinkCode(e.target.value.toUpperCase().slice(0, 6)); setLinkError(null); }}
               placeholder="Ej: A3X7K9"
               className="w-full px-4 py-3 border rounded-md text-center text-2xl font-mono tracking-widest uppercase mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
               maxLength={6}
               autoFocus
               onKeyDown={(e) => e.key === 'Enter' && handleLinkByCode()}
             />
+            {linkError && (
+              <p role="alert" className="-mt-2 mb-4 text-sm text-red-600">{linkError}</p>
+            )}
             <div className="flex space-x-3">
               <button
-                onClick={() => { setShowLinkModal(false); setLinkCode(''); }}
+                onClick={closeLinkModal}
                 className="flex-1 px-4 py-2 border rounded-md text-gray-700 hover:bg-gray-50 transition-colors"
               >
                 Cancelar

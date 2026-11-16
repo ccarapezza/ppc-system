@@ -6,12 +6,15 @@
     "dev": "next dev --turbopack -p 3001",
     "build": "next build",
     "start": "next start -p 3001",
-    "lint": "next lint"
+    "lint": "next lint",
+    "dev:local": "NODE_EXTRA_CA_CERTS=../infra/openremote/certs/localhost.pem next dev --turbopack -p 3001",
+    "start:local": "NODE_EXTRA_CA_CERTS=../infra/openremote/certs/localhost.pem next start -p 3001"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^6.7.2",
     "@fortawesome/free-regular-svg-icons": "^6.7.2",
     "@fortawesome/free-solid-svg-icons": "^6.7.2",
+    "jose": "^6.2.17",
     "next": "15.3.4",
     "oidc-client-ts": "^3.5.0",
     "react": "^19.1.0",

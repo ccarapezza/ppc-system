@@ -27,6 +27,8 @@ const CONFIRM_TIMEOUT_MS = 8000;
 
 const outputKey = (deviceId: string, outputId: number) => `${deviceId}:${outputId}`;
 
+export type LinkResult = { ok: true; name?: string } | { ok: false; error: string };
+
 interface DeviceContextType {
   devices: Device[];
   deviceInfos: Map<string, DeviceInfo>;
@@ -35,16 +37,14 @@ interface DeviceContextType {
   // Salidas con una orden enviada y todavía sin confirmar: clave
   // "<deviceId>:<outputId>" -> estado pedido
   pendingOutputs: ReadonlyMap<string, boolean>;
-  linkDeviceByCode: (code: string) => void;
-  unlinkDevice: (deviceId: string) => void;
+  linkDeviceByCode: (code: string) => Promise<LinkResult>;
+  unlinkDevice: (deviceId: string) => Promise<LinkResult>;
   requestDeviceInfo: (deviceId: string) => void;
   controlDigitalOutput: (deviceId: string, outputId: number, state: boolean) => void;
   reconnect: () => void;
 }
 
 const DeviceContext = createContext<DeviceContextType | null>(null);
-
-const NOT_MIGRATED_YET = 'La vinculación de placas todavía no está disponible en el portal nuevo.';
 
 // Firma de los datos, para no re-renderizar si nada cambió
 const signature = (assets: OrAsset[]) => JSON.stringify(assets.map((a) => [
@@ -153,7 +153,38 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [refresh, clearPending]);
 
   const requestDeviceInfo = useCallback(() => { refresh(); }, [refresh]);
-  const notMigrated = useCallback(() => setError(NOT_MIGRATED_YET), []);
+
+  // Vincular / desvincular pasa por el servidor del portal (/api/devices/link),
+  // que valida el código y opera en OpenRemote con un usuario de servicio
+  const callLinkApi = useCallback(async (method: 'POST' | 'DELETE', body: object): Promise<LinkResult> => {
+    const token = tokenRef.current;
+    if (!token) return { ok: false, error: 'Tu sesión venció, volvé a ingresar.' };
+    try {
+      const res = await fetch('/api/devices/link', {
+        method,
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data.error ?? `Error ${res.status}` };
+      lastSignatureRef.current = '';  // forzar a redibujar la lista
+      await refresh();
+      return { ok: true, name: data.name };
+    } catch {
+      return { ok: false, error: 'No se pudo conectar con el portal.' };
+    }
+  }, [refresh]);
+
+  const linkDeviceByCode = useCallback(
+    (code: string) => callLinkApi('POST', { code }), [callLinkApi]);
+
+  const unlinkDevice = useCallback(async (deviceId: string): Promise<LinkResult> => {
+    const device = devicesRef.current.find((d) => d.device_id === deviceId);
+    if (!device?.asset_id) return { ok: false, error: 'No se encontró la placa.' };
+    const result = await callLinkApi('DELETE', { assetId: device.asset_id });
+    if (!result.ok) setError(result.error);
+    return result;
+  }, [callLinkApi]);
 
   // Limpiar timers al desmontar
   useEffect(() => () => {
@@ -166,13 +197,13 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     isConnected,
     error,
     pendingOutputs,
-    linkDeviceByCode: notMigrated,
-    unlinkDevice: notMigrated,
+    linkDeviceByCode,
+    unlinkDevice,
     requestDeviceInfo,
     controlDigitalOutput,
     reconnect: requestDeviceInfo,
-  }), [devices, deviceInfos, isConnected, error, pendingOutputs, notMigrated, requestDeviceInfo,
-       controlDigitalOutput]);
+  }), [devices, deviceInfos, isConnected, error, pendingOutputs, linkDeviceByCode, unlinkDevice,
+       requestDeviceInfo, controlDigitalOutput]);
 
   return <DeviceContext.Provider value={contextValue}>{children}</DeviceContext.Provider>;
 };
