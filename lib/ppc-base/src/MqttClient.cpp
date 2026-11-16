@@ -213,30 +213,6 @@ void MqttClient::handleAckMessage(const String& message) {
         linkedUserId = "";
         logger.logf(LOG_INFO, "Device unlinked successfully");
     }
-
-    if (linkCallback) {
-        linkCallback(success, userId);
-        linkCallback = nullptr;
-    }
-}
-
-void MqttClient::linkDevice(const String& jwt, std::function<void(bool success, String user_id)> callback) {
-    if (!mqttClient.connected() || deviceId.isEmpty()) {
-        if (callback) callback(false, "");
-        return;
-    }
-    linkCallback = callback;
-    String topic = "devices/" + deviceId + "/link";
-    String payload = "{\"jwt\":\"" + jwt + "\"}";
-    publish(topic.c_str(), payload.c_str());
-}
-
-void MqttClient::unlinkDevice() {
-    if (!mqttClient.connected() || deviceId.isEmpty()) return;
-    String topic = "devices/" + deviceId + "/unlink";
-    publish(topic.c_str(), "{}");
-    linkedToUser = false;
-    linkedUserId = "";
 }
 
 String MqttClient::getStateName() {
@@ -272,17 +248,19 @@ String MqttClient::generateLinkCode() {
     static const char charset[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     static const int charsetLen = sizeof(charset) - 1;
 
-    // Seed from chip ID + time window (changes every 5 min)
-    uint32_t seed = ESP.getChipId() ^ (millis() / CODE_ROTATION_INTERVAL);
-    // Simple hash mixing
-    seed = (seed ^ (seed >> 16)) * 0x45d9f3b;
-    seed = (seed ^ (seed >> 16)) * 0x45d9f3b;
-    seed = seed ^ (seed >> 16);
+    static_assert(charsetLen == 32, "el charset debe tener 32 simbolos (5 bits por caracter)");
+
+    // RNG por hardware del ESP8266. Antes la semilla era chipId ^ ventana de
+    // uptime, y el chipId son los ultimos 3 bytes de la MAC (= device_id
+    // publico): el codigo se podia calcular desde afuera.
+    // 6 caracteres x 5 bits = 30 bits de un solo random de 32; como el charset
+    // es potencia de 2, el mapeo no tiene sesgo.
+    uint32_t r = ESP.random();
 
     String code = "";
     for (int i = 0; i < 6; i++) {
-        code += charset[seed % charsetLen];
-        seed /= charsetLen;
+        code += charset[r & 0x1F];
+        r >>= 5;
     }
     return code;
 }

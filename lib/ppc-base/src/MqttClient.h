@@ -27,8 +27,8 @@ public:
     String getStateName();
     MqttState getMqttState() const { return state; }
 
-    void linkDevice(const String& jwt, std::function<void(bool success, String user_id)> callback = nullptr);
-    void unlinkDevice();
+    // La vinculacion la decide el backend (codigo de vinculacion); el device
+    // solo se entera por el ack. Ya no publica link/unlink: el broker se lo niega.
     bool isLinked() const { return linkedToUser; }
     String getLinkedUserId() const { return linkedUserId; }
 
@@ -51,7 +51,6 @@ private:
 
     bool linkedToUser = false;
     String linkedUserId = "";
-    std::function<void(bool success, String user_id)> linkCallback = nullptr;
 
     std::function<void()> deviceInfoCallback = nullptr;
 

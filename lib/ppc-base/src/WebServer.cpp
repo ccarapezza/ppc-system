@@ -10,7 +10,6 @@
 #include "Log.h"
 #include <DNSServer.h>
 #include "WifiCredentialStorage.h"
-#include <ESP8266HTTPClient.h>
 #include "MqttClient.h"
 #include "WebServer.h"
 #include <vector>
@@ -289,73 +288,6 @@ void startServer(PpcConnection *ppcConnection) {
         root["device_name"] = "PPC Device";
         response->setLength();
         request->send(response);
-    });
-
-    server.on("/link-device", HTTP_POST, [ppcConnection](AsyncWebServerRequest *request){
-        WiFiClient client;
-        HTTPClient http;
-        if (!request->hasParam("token", true)) {
-            AsyncJsonResponse* response = new AsyncJsonResponse();
-            JsonObject root = response->getRoot().to<JsonObject>();
-            root["success"] = false;
-            root["message"] = "Missing token parameter";
-            response->setLength();
-            request->send(response);
-            return;
-        }
-        String tokenToVerify = request->getParam("token", true)->value();
-        logger.logf(LOG_INFO, "Verifying token: %s", tokenToVerify.c_str());
-        http.begin(client, "https://api.clerk.dev/v1/tokens/verify");
-        http.addHeader("Content-Type", "application/json");
-        http.addHeader("Authorization", String("Bearer sk_test_BeysHgpCk6XnSw3wgGWKAZtrqh4OwtluBJQBZLcW32"));
-        String body = "{\"token\":\"" + String(tokenToVerify) + "\"}";
-        int httpResponseCode = http.POST(body);
-        if (httpResponseCode > 0) {
-            String responseBody = http.getString();
-            JsonDocument doc;
-            DeserializationError error = deserializeJson(doc, responseBody);
-            if (error) {
-                AsyncJsonResponse* response = new AsyncJsonResponse();
-                JsonObject root = response->getRoot().to<JsonObject>();
-                root["success"] = false;
-                root["message"] = "Failed to parse JSON";
-                response->setLength();
-                request->send(response);
-                return;
-            }
-            bool success = doc.as<JsonObject>()["success"];
-            if (success) {
-                extern MqttClient mqttClient;
-                mqttClient.linkDevice(tokenToVerify, [](bool success, String user_id) {
-                    if (success) {
-                        logger.logf(LOG_INFO, "Device linked to user: %s", user_id.c_str());
-                    } else {
-                        logger.log(LOG_ERR, "Failed to link device");
-                    }
-                });
-                AsyncJsonResponse* response = new AsyncJsonResponse();
-                JsonObject root = response->getRoot().to<JsonObject>();
-                root["success"] = true;
-                root["message"] = "Token verified and device linking initiated";
-                response->setLength();
-                request->send(response);
-            } else {
-                AsyncJsonResponse* response = new AsyncJsonResponse();
-                JsonObject root = response->getRoot().to<JsonObject>();
-                root["success"] = false;
-                root["message"] = "Invalid token";
-                response->setLength();
-                request->send(response);
-            }
-        } else {
-            AsyncJsonResponse* response = new AsyncJsonResponse();
-            JsonObject root = response->getRoot().to<JsonObject>();
-            root["success"] = false;
-            root["message"] = "HTTP request failed";
-            response->setLength();
-            request->send(response);
-        }
-        http.end();
     });
 
     server.onNotFound([](AsyncWebServerRequest *request) {
