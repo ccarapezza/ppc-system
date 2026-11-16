@@ -33,6 +33,10 @@ void TimerMqttAdapter::handleMessage(const String& topic, const String& message)
             serializeJson(resp, payload);
             _mqtt.publish(("devices/" + _deviceId + "/control_response").c_str(),
                           payload.c_str());
+            // Publicar el estado completo al instante, para que quien sólo
+            // lee info (p. ej. OpenRemote) vea el cambio confirmado por la
+            // placa sin esperar al envío periódico
+            publishDeviceInfo();
         }
     }
     // link/unlink handled by base platform (MqttClient) — not timer-specific
