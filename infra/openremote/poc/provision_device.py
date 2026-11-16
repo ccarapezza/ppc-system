@@ -184,6 +184,16 @@ def device_attributes(agent_id, mac, outputs, device_type=None):
                            accessRestrictedRead=True,
                            agentLink=link(subscriptionTopic=f"devices/{mac}/presence",
                                           valueFilters=jsonpath("$.device_type"))),
+        # Código de vinculación vigente y el anterior (la placa los rota cada
+        # 5 min y los publica retenidos). Sin accessRestrictedRead: un cliente
+        # no los ve; los usa el portal (con su usuario de servicio) al vincular.
+        "linkCode": attr("linkCode", "text", label="Código de vinculación", readOnly=True,
+                         agentLink=link(subscriptionTopic=f"devices/{mac}/link_code",
+                                        valueFilters=jsonpath("$.code"))),
+        "linkCodePrevious": attr("linkCodePrevious", "text", label="Código de vinculación anterior",
+                                 readOnly=True,
+                                 agentLink=link(subscriptionTopic=f"devices/{mac}/link_code",
+                                                valueFilters=jsonpath("$.previous"))),
         "online": attr("online", "boolean", label="En línea", readOnly=True,
                        accessRestrictedRead=True, storeDataPoints=True, ruleState=True,
                        agentLink=link(subscriptionTopic=f"devices/{mac}/presence",

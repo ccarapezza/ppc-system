@@ -6,3 +6,4 @@ PPC-*.zip
 
 # OpenRemote: secretos locales (deployment/ sí se versiona: tiene la marca PPC)
 infra/openremote/.env
+infra/openremote/certs/

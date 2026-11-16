@@ -5,7 +5,10 @@ Realm ppc:
   - idioma: español por defecto, inglés como alternativa;
   - cliente "ppc-portal": cliente OIDC público (Authorization Code + PKCE)
     para el portal Next.js. Sus tokens llevan los roles del cliente
-    "openremote", así que sirven directamente contra la API de OpenRemote.
+    "openremote", así que sirven directamente contra la API de OpenRemote;
+  - cliente "ppc-linker": usuario de servicio del servidor del portal para
+    vincular placas por código (permisos mínimos). Su secret queda en
+    infra/openremote/.env como OR_LINKER_CLIENT_SECRET.
 
 Uso:
   python3 setup_keycloak.py
@@ -28,6 +31,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 REALM = "ppc"
 PORTAL_CLIENT = "ppc-portal"
+LINKER_CLIENT = "ppc-linker"
+LINKER_ROLES = {"read:assets", "write:assets"}
 
 # Certificado autofirmado en local. En el VPS quitar esto.
 SSL_CTX = ssl.create_default_context()
@@ -113,6 +118,59 @@ def main():
     else:
         request("POST", f"{admin}/clients", token, client)
         print(f"Cliente {PORTAL_CLIENT} creado: {', '.join(origins)}")
+
+    ensure_linker(admin, token)
+
+
+def ensure_linker(admin, token):
+    """Usuario de servicio con el que el servidor del portal vincula placas.
+    Permisos mínimos: buscar assets y administrar vínculos usuario-asset.
+    No puede escribir atributos (controlar placas) ni reglas."""
+    existing = request("GET", f"{admin}/clients?clientId={LINKER_CLIENT}", token)
+    if not existing:
+        request("POST", f"{admin}/clients", token, {
+            "clientId": LINKER_CLIENT,
+            "name": "Portal PPC: vinculación de placas",
+            "enabled": True,
+            "protocol": "openid-connect",
+            "publicClient": False,
+            "serviceAccountsEnabled": True,   # client_credentials
+            "standardFlowEnabled": False,
+            "directAccessGrantsEnabled": False,
+            "fullScopeAllowed": True,         # incluye los roles de "openremote"
+        })
+        existing = request("GET", f"{admin}/clients?clientId={LINKER_CLIENT}", token)
+        print(f"Cliente {LINKER_CLIENT} creado")
+    cid = existing[0]["id"]
+    sa_user = request("GET", f"{admin}/clients/{cid}/service-account-user", token)["id"]
+
+    # Los roles por defecto del realm incluyen restricted_user: se quitan
+    mapped = request("GET", f"{admin}/users/{sa_user}/role-mappings/realm", token) or []
+    defaults = [r for r in mapped if r["name"] == f"default-roles-{REALM}"]
+    if defaults:
+        request("DELETE", f"{admin}/users/{sa_user}/role-mappings/realm", token, defaults)
+
+    # Roles del cliente "openremote": exactamente LINKER_ROLES (quita los que sobren)
+    orc = request("GET", f"{admin}/clients?clientId=openremote", token)[0]["id"]
+    mapping = f"{admin}/users/{sa_user}/role-mappings/clients/{orc}"
+    current = request("GET", mapping, token) or []
+    extra = [r for r in current if r["name"] not in LINKER_ROLES]
+    if extra:
+        request("DELETE", mapping, token, extra)
+    wanted = [r for r in request("GET", f"{admin}/clients/{orc}/roles", token)
+              if r["name"] in LINKER_ROLES]
+    request("POST", mapping, token, wanted)
+    print(f"Cliente {LINKER_CLIENT}: roles {', '.join(sorted(LINKER_ROLES))}")
+
+    secret = request("GET", f"{admin}/clients/{cid}/client-secret", token)["value"]
+    env_path = REPO / "infra/openremote/.env"
+    env = load_env(env_path)
+    if env.get("OR_LINKER_CLIENT_SECRET") != secret:
+        lines = [l for l in env_path.read_text().splitlines()
+                 if not l.startswith(("OR_LINKER_CLIENT_ID=", "OR_LINKER_CLIENT_SECRET="))]
+        lines += [f"OR_LINKER_CLIENT_ID={LINKER_CLIENT}", f"OR_LINKER_CLIENT_SECRET={secret}"]
+        env_path.write_text("\n".join(lines) + "\n")
+        print(f"Secret de {LINKER_CLIENT} guardado en infra/openremote/.env (OR_LINKER_CLIENT_SECRET)")
 
 
 if __name__ == "__main__":
