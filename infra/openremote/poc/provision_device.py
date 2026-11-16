@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Da de alta una placa PPC en OpenRemote (PoC, opción A: puente MQTT).
+
+Crea (o reutiliza) en el realm ppc:
+  - un MQTT Agent conectado al broker Aedes de ppc-backend;
+  - un ThingAsset por placa, con atributos vinculados a los tópicos
+    devices/<MAC>/{info,presence,control}.
+
+Uso:
+  python3 provision_device.py AABBCCDDEEFF [--name "Carpa 1"] [--outputs 2]
+
+Lee credenciales de:
+  infra/openremote/.env  -> OR_PPC_CLIENT_ID / OR_PPC_CLIENT_SECRET
+                            (usuario de servicio del realm ppc)
+  ppc-backend/.env       -> MQTT_ADMIN_USER / MQTT_ADMIN_PASSWORD
+Variables opcionales:
+  OR_URL       (por defecto https://localhost)
+  BROKER_HOST  (por defecto host.docker.internal: el broker corre en el host)
+  BROKER_PORT  (por defecto 1883)
+
+No imprime secretos.
+"""
+import argparse
+import json
+import os
+import re
+import ssl
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+REALM = "ppc"
+AGENT_NAME = "Broker PPC"
+
+# Certificado autofirmado en local: no se verifica. En el VPS hay que usar
+# el certificado real y quitar esto.
+SSL_CTX = ssl.create_default_context()
+SSL_CTX.check_hostname = False
+SSL_CTX.verify_mode = ssl.CERT_NONE
+
+
+def load_env(path):
+    env = {}
+    for line in Path(path).read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        env[k.strip()] = v.strip().strip('"').strip("'")
+    return env
+
+
+class OpenRemote:
+    def __init__(self, base, client_id, client_secret):
+        self.base = base.rstrip("/")
+        body = urllib.parse.urlencode({
+            "grant_type": "client_credentials",
+            "client_id": client_id,
+            "client_secret": client_secret,
+        }).encode()
+        tok = self._raw("POST", f"{self.base}/auth/realms/{REALM}/protocol/openid-connect/token",
+                        body, {"Content-Type": "application/x-www-form-urlencoded"})
+        self.token = tok["access_token"]
+
+    def _raw(self, method, url, body=None, headers=None):
+        req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
+        try:
+            with urllib.request.urlopen(req, context=SSL_CTX) as r:
+                data = r.read()
+                return json.loads(data) if data else None
+        except urllib.error.HTTPError as e:
+            sys.exit(f"{method} {url} -> {e.code}: {e.read().decode()[:500]}")
+
+    def api(self, method, path, payload=None):
+        body = json.dumps(payload).encode() if payload is not None else None
+        return self._raw(method, f"{self.base}/api/{REALM}{path}", body, {
+            "Authorization": f"Bearer {self.token}",
+            "Content-Type": "application/json",
+        })
+
+    def with_required(self, asset_type, attributes):
+        """Agrega (sin valor) los atributos obligatorios del tipo que falten:
+        OpenRemote rechaza el asset si no están presentes."""
+        info = self.api("GET", f"/model/assetInfo/{asset_type}")
+        for d in info.get("attributeDescriptors", []):
+            if not d.get("optional") and d["name"] not in attributes:
+                attributes[d["name"]] = {"name": d["name"], "type": d["type"]}
+        return attributes
+
+    def find_asset(self, name, asset_type):
+        res = self.api("POST", "/asset/query", {
+            "realm": {"name": REALM},
+            "names": [{"predicateType": "string", "match": "EXACT", "value": name}],
+            "types": [asset_type],
+        })
+        return res[0] if res else None
+
+
+def attr(name, type_, value=None, **meta):
+    a = {"name": name, "type": type_, "meta": meta}
+    if value is not None:
+        a["value"] = value
+    return a
+
+
+def contains(text):
+    """Predicado: el payload crudo contiene el texto (para separar mensajes)."""
+    return {"predicateType": "string", "match": "CONTAINS", "value": text,
+            "caseSensitive": True, "negate": False}
+
+
+def jsonpath(path):
+    return [{"type": "jsonPath", "path": path, "returnFirst": True, "returnLast": False}]
+
+
+def ensure_agent(orc, mqtt_user, mqtt_pass, host, port):
+    agent = orc.find_asset(AGENT_NAME, "MQTTAgent")
+    if agent:
+        print(f"Agente MQTT existente: {agent['id']}")
+        return agent["id"]
+    agent = orc.api("POST", "/asset", {
+        "name": AGENT_NAME,
+        "type": "MQTTAgent",
+        "realm": REALM,
+        "attributes": orc.with_required("MQTTAgent", {
+            "host": attr("host", "hostOrIPAddress", host),
+            "port": attr("port", "TCP_IPPortNumber", port),
+            "clientId": attr("clientId", "text", "openremote-ppc"),
+            "secureMode": attr("secureMode", "boolean", False),
+            "resumeSession": attr("resumeSession", "boolean", False),
+            "usernamePassword": attr("usernamePassword", "usernameAndPassword",
+                                     {"username": mqtt_user, "password": mqtt_pass}),
+            "notes": attr("notes", "text",
+                          "Puente con el broker Aedes de ppc-backend (PoC opción A)."),
+        }),
+    })
+    print(f"Agente MQTT creado: {agent['id']}")
+    return agent["id"]
+
+
+def device_attributes(agent_id, mac, outputs):
+    t_info = f"devices/{mac}/info"
+
+    def link(**kw):
+        return {"type": "MQTTAgentLink", "id": agent_id, **kw}
+
+    # Los usuarios restringidos (clientes) sólo ven atributos con
+    # accessRestrictedRead y sólo modifican los que tienen accessRestrictedWrite.
+    def sensor(name, type_, path, match, label, units=None, history=True):
+        meta = {
+            "label": label,
+            "readOnly": True,
+            "accessRestrictedRead": True,
+            "agentLink": link(subscriptionTopic=t_info, messageMatchPredicate=contains(match),
+                              valueFilters=jsonpath(path)),
+        }
+        if history:
+            meta["storeDataPoints"] = True
+            meta["ruleState"] = True
+        if units:
+            meta["units"] = units
+        return attr(name, type_, **meta)
+
+    attrs = {
+        "temperature": sensor("temperature", "number", "$.temperature", '"temperature"',
+                              "Temperatura", ["celsius"]),
+        "humidity": sensor("humidity", "positiveNumber", "$.humidity", '"humidity"',
+                           "Humedad", ["percentage"]),
+        "vpd": sensor("vpd", "positiveNumber", "$.vpd", '"vpd"', "VPD", ["kilo", "pascal"]),
+        "stage": sensor("stage", "text", "$.stage", '"stage"', "Etapa VPD"),
+        "sensorOk": sensor("sensorOk", "boolean", "$.sensorOk", '"sensorOk"', "Sensor OK"),
+        "rssi": sensor("rssi", "integer", "$.rssi", '"rssi"', "Señal Wi-Fi (dBm)"),
+        "freeHeap": sensor("freeHeap", "positiveInteger", "$.freeHeap", '"freeHeap"',
+                           "Memoria libre (bytes)"),
+        "uptime": sensor("uptime", "positiveInteger", "$.uptime", '"uptime"',
+                         "Tiempo encendido", ["second"], history=False),
+        "online": attr("online", "boolean", label="En línea", readOnly=True,
+                       accessRestrictedRead=True, storeDataPoints=True, ruleState=True,
+                       agentLink=link(subscriptionTopic=f"devices/{mac}/presence",
+                                      valueFilters=jsonpath("$.status"),
+                                      # OpenRemote busca la clave en mayúsculas
+                                      valueConverter={"ONLINE": True, "OFFLINE": False})),
+    }
+    for i in range(outputs):
+        # Lectura: estado reportado por la placa en info; la placa lo publica
+        # al instante después de cada comando, así que se ve el estado real.
+        # Escritura: publica el comando en control (%VALUE% es el marcador de
+        # OpenRemote, queda true/false sin comillas). Sin updateOnWrite: con
+        # él, OpenRemote aplica el filtro JSONPath al valor escrito y falla.
+        attrs[f"output{i}"] = attr(
+            f"output{i}", "boolean", label=f"Salida {i}", storeDataPoints=True, ruleState=True,
+            accessRestrictedRead=True, accessRestrictedWrite=True,
+            agentLink=link(
+                subscriptionTopic=t_info,
+                messageMatchPredicate=contains('"digitalOutputs"'),
+                valueFilters=jsonpath(f"$.digitalOutputs[{i}].state"),
+                publishTopic=f"devices/{mac}/control",
+                writeValue=json.dumps({"type": "digital_output", "output_id": i,
+                                       "state": "__VALUE__"}).replace('"__VALUE__"', "%VALUE%"),
+            ))
+    return attrs
+
+
+VPD_HIGH = 1.6   # mismo umbral que VpdStage::DangerHigh en el firmware
+VPD_RESET = 1.5  # histéresis: se apaga recién por debajo de este valor
+
+
+def vpd_ruleset(asset_id, name):
+    """Reglas When-Then (JSON) de la PoC para una placa:
+    - VPD > 1.6 kPa: alarma de severidad alta y prende la salida 1
+      (humidificador; en el NodeMCU de prueba es el LED rojo).
+    - VPD < 1.5 kPa: apaga la salida 1.
+    Cada regla se dispara una vez y se rearma cuando su condición deja de
+    cumplirse (comportamiento por defecto de OpenRemote)."""
+    target = {"assets": {"ids": [asset_id]}}
+
+    def when_vpd(operator, value):
+        return {"operator": "OR", "groups": [{"operator": "AND", "items": [{"assets": {
+            "types": ["ThingAsset"],
+            "ids": [asset_id],
+            "attributes": {"items": [{
+                "name": {"predicateType": "string", "match": "EXACT", "value": "vpd"},
+                "value": {"predicateType": "number", "operator": operator, "value": value},
+            }]},
+        }}]}]}
+
+    return {"rules": [
+        {
+            "name": "VPD alto",
+            "description": f"VPD > {VPD_HIGH} kPa: alarma y humidificador encendido",
+            "when": when_vpd("GREATER_THAN", VPD_HIGH),
+            "then": [
+                {"action": "alarm", "target": target, "alarm": {
+                    "title": f"VPD alto en {name}",
+                    "content": f"El VPD superó {VPD_HIGH} kPa (zona de peligro). "
+                               "Se encendió el humidificador (salida 1).",
+                    "severity": "HIGH",
+                }},
+                {"action": "write-attribute", "target": target,
+                 "attributeName": "output1", "value": True},
+            ],
+        },
+        {
+            "name": "VPD normalizado",
+            "description": f"VPD < {VPD_RESET} kPa: humidificador apagado",
+            "when": when_vpd("LESS_THAN", VPD_RESET),
+            "then": [
+                {"action": "write-attribute", "target": target,
+                 "attributeName": "output1", "value": False},
+            ],
+        },
+    ]}
+
+
+def ensure_rules(orc, asset_id, name):
+    ruleset_name = f"VPD {name}"
+    body = {
+        "type": "realm", "realm": REALM, "name": ruleset_name, "lang": "JSON",
+        "enabled": True, "rules": json.dumps(vpd_ruleset(asset_id, name)),
+    }
+    existing = [r for r in orc.api("GET", f"/rules/realm/for/{REALM}") or []
+                if r.get("name") == ruleset_name]
+    if existing:
+        rs = orc.api("GET", f"/rules/realm/{existing[0]['id']}")
+        if json.loads(rs.get("rules") or "{}") == json.loads(body["rules"]) and rs.get("enabled"):
+            # Re-desplegar reinicia el estado de las reglas (podrían volver a
+            # dispararse), así que sólo se toca si cambió algo
+            print(f"Reglas sin cambios: {ruleset_name} ({rs['id']})")
+            return
+        rs.update({k: body[k] for k in ("rules", "enabled", "lang")})
+        orc.api("PUT", f"/rules/realm/{rs['id']}", rs)
+        print(f"Reglas actualizadas: {ruleset_name} ({rs['id']})")
+    else:
+        rid = orc.api("POST", "/rules/realm", body)
+        print(f"Reglas creadas: {ruleset_name} ({rid})")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("mac", help="MAC de la placa sin separadores, p. ej. AABBCCDDEEFF")
+    ap.add_argument("--name", help="nombre del asset (por defecto PPC <MAC>)")
+    ap.add_argument("--outputs", type=int, default=2, help="cantidad de salidas digitales")
+    args = ap.parse_args()
+
+    mac = args.mac.replace(":", "").upper()
+    if not re.fullmatch(r"[0-9A-F]{12}", mac):
+        sys.exit("MAC inválida: tienen que ser 12 dígitos hexadecimales")
+
+    or_env = load_env(REPO / "infra/openremote/.env")
+    be_env = load_env(REPO / "ppc-backend/.env")
+    orc = OpenRemote(os.environ.get("OR_URL", "https://localhost"),
+                     or_env["OR_PPC_CLIENT_ID"], or_env["OR_PPC_CLIENT_SECRET"])
+
+    agent_id = ensure_agent(orc, be_env["MQTT_ADMIN_USER"], be_env["MQTT_ADMIN_PASSWORD"],
+                            os.environ.get("BROKER_HOST", "host.docker.internal"),
+                            int(os.environ.get("BROKER_PORT", "1883")))
+
+    name = args.name or f"PPC {mac}"
+    attributes = device_attributes(agent_id, mac, args.outputs)
+    attributes["notes"] = attr("notes", "text", f"Placa PPC, MAC {mac}")
+    existing = orc.find_asset(name, "ThingAsset")
+    if existing:
+        # Conservar el último valor recibido: sólo se actualizan tipo y meta
+        for key, new in attributes.items():
+            old = existing["attributes"].get(key, {})
+            if "value" not in new and "value" in old:
+                new["value"] = old["value"]
+                if "timestamp" in old:
+                    new["timestamp"] = old["timestamp"]
+        existing["attributes"].update(attributes)
+        orc.api("PUT", f"/asset/{existing['id']}", existing)
+        asset_id = existing["id"]
+        print(f"Asset actualizado: {name} ({asset_id})")
+    else:
+        asset = orc.api("POST", "/asset", {
+            "name": name, "type": "ThingAsset", "realm": REALM,
+            "attributes": orc.with_required("ThingAsset", attributes),
+        })
+        asset_id = asset["id"]
+        print(f"Asset creado: {name} ({asset_id})")
+
+    if args.outputs >= 2:
+        ensure_rules(orc, asset_id, name)
+
+
+if __name__ == "__main__":
+    main()
