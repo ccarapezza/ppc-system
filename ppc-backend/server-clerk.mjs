@@ -17,6 +17,7 @@ import net from "net";
 import { URL } from "url";
 import dotenv from "dotenv";
 import mqtt from "mqtt";
+import crypto from "crypto";
 
 // Cargar variables de entorno desde archivo .env
 dotenv.config();
@@ -61,6 +62,60 @@ async function fetchClerkUser(userId) {
   } catch (err) {
     console.error(`[CLERK] Error fetching user ${userId}:`, err.message);
     return null;
+  }
+}
+
+// ------------------ ROLES ------------------
+// Admin = usuario de Clerk con public metadata {"role": "admin"} (se setea en
+// el dashboard de Clerk: Users -> usuario -> Metadata -> Public). Antes
+// alcanzaba con pedir ?mode=admin. Cache corta para que revocar el rol tenga
+// efecto en minutos; ante cualquier error de Clerk, NO es admin.
+const adminRoleCache = new Map(); // userId -> { admin, fetchedAt }
+const ADMIN_ROLE_TTL = 5 * 60 * 1000;
+
+async function isAdmin(userId) {
+  if (!userId) return false;
+  const cached = adminRoleCache.get(userId);
+  if (cached && (Date.now() - cached.fetchedAt) < ADMIN_ROLE_TTL) {
+    return cached.admin;
+  }
+  try {
+    const res = await axios.get(`${CLERK_API_URL}/users/${encodeURIComponent(userId)}`, {
+      headers: { Authorization: `Bearer ${CLERK_SECRET_KEY}` }
+    });
+    const admin = res.data?.public_metadata?.role === "admin";
+    adminRoleCache.set(userId, { admin, fetchedAt: Date.now() });
+    return admin;
+  } catch (err) {
+    console.error(`[AUTH] No se pudo verificar el rol de ${userId}:`, err.message);
+    return false;
+  }
+}
+
+// ------------------ LÍMITE DE INTENTOS: vinculación por código ------------------
+// El código tiene 30 bits; con 5 fallos por usuario cada 10 min, adivinarlo
+// por fuerza bruta deja de ser viable.
+const LINK_CODE_MAX_FAILURES = 5;
+const LINK_CODE_FAILURE_WINDOW = 10 * 60 * 1000;
+const linkCodeFailures = new Map(); // userId -> { count, windowStart }
+
+function linkCodeAttemptsBlocked(userId) {
+  const entry = linkCodeFailures.get(userId);
+  if (!entry) return false;
+  if (Date.now() - entry.windowStart > LINK_CODE_FAILURE_WINDOW) {
+    linkCodeFailures.delete(userId);
+    return false;
+  }
+  return entry.count >= LINK_CODE_MAX_FAILURES;
+}
+
+function registerLinkCodeFailure(userId) {
+  const now = Date.now();
+  const entry = linkCodeFailures.get(userId);
+  if (!entry || now - entry.windowStart > LINK_CODE_FAILURE_WINDOW) {
+    linkCodeFailures.set(userId, { count: 1, windowStart: now });
+  } else {
+    entry.count++;
   }
 }
 
@@ -198,8 +253,16 @@ const wss = new WebSocketServer({
         // Almacenar la información del usuario en el objeto request
         req.userId = decoded.sub;
         req.userInfo = decoded;
-        req.adminMode = url.searchParams.get('mode') === 'admin';
-        
+
+        // El modo admin expone todos los devices, mails de dueños y códigos
+        // activos: sólo para usuarios con rol admin en Clerk
+        const wantsAdmin = url.searchParams.get('mode') === 'admin';
+        if (wantsAdmin && !(await isAdmin(decoded.sub))) {
+          console.log(`[WS] Conexión rechazada: ${decoded.sub} pidió modo admin sin rol admin`);
+          return done(false, 403, "Se requiere rol admin");
+        }
+        req.adminMode = wantsAdmin;
+
         // Permitir la conexión
         done(true);
       } catch (authErr) {
@@ -271,9 +334,19 @@ wss.on("connection", (ws, req) => {
       const data = JSON.parse(message);
       
       // Aquí puedes procesar mensajes del cliente si es necesario
-      if (data.type === "link_device" && data.deviceId) {
+      // Vincular por ID (sin código): sólo admin. Para un usuario común era
+      // una forma de saltearse el código y quedarse con cualquier device libre.
+      if (data.type === "link_device" && data.deviceId && !ws.adminMode) {
+        console.log(`[WS] Vinculación por ID rechazada para ${ws.userId} (no es admin)`);
+        ws.send(JSON.stringify({
+          type: "link_result",
+          success: false,
+          deviceId: data.deviceId,
+          error: "Para vincular un dispositivo usá su código de vinculación"
+        }));
+      } else if (data.type === "link_device" && data.deviceId) {
         console.log(`[WS] Solicitud de vinculación para dispositivo ${data.deviceId} por usuario ${ws.userId}`);
-        
+
         // Vincular el dispositivo con el usuario (solo si no está vinculado)
         db.run(
           "UPDATE devices SET user_id = ?, linked_at = CURRENT_TIMESTAMP WHERE device_id = ? AND user_id IS NULL",
@@ -318,9 +391,19 @@ wss.on("connection", (ws, req) => {
       }
       
       // Vincular dispositivo por código
-      if (data.type === "link_device_by_code" && data.code) {
+      if (data.type === "link_device_by_code" && typeof data.code === "string" && data.code) {
         const code = data.code.toUpperCase().trim();
         console.log(`[WS] Solicitud de vinculación por código '${code}' de usuario ${ws.userId}`);
+
+        if (linkCodeAttemptsBlocked(ws.userId)) {
+          console.log(`[WS] Vinculación por código bloqueada para ${ws.userId}: demasiados intentos fallidos`);
+          ws.send(JSON.stringify({
+            type: "link_result",
+            success: false,
+            error: "Demasiados intentos fallidos. Probá de nuevo en unos minutos."
+          }));
+          return;
+        }
 
         // Buscar dispositivo por código (válido por 10 minutos)
         let targetDeviceId = null;
@@ -332,6 +415,7 @@ wss.on("connection", (ws, req) => {
         }
 
         if (!targetDeviceId) {
+          registerLinkCodeFailure(ws.userId);
           ws.send(JSON.stringify({
             type: "link_result",
             success: false,
@@ -343,6 +427,7 @@ wss.on("connection", (ws, req) => {
             [ws.userId, targetDeviceId],
             function(err) {
               if (err || this.changes === 0) {
+                registerLinkCodeFailure(ws.userId);
                 ws.send(JSON.stringify({
                   type: "link_result",
                   success: false,
@@ -354,6 +439,7 @@ wss.on("connection", (ws, req) => {
 
               console.log(`[WS] Dispositivo ${targetDeviceId} vinculado a usuario ${ws.userId} por código`);
               linkCodeStore.delete(targetDeviceId);
+              linkCodeFailures.delete(ws.userId);
 
               aedesBroker.publish({
                 topic: `devices/${targetDeviceId}/link`,
@@ -509,7 +595,83 @@ function broadcastDeviceList() {
 }
 
 // ------------------ MQTT BROKER (AEDES) ------------------
-const aedesBroker = aedes();
+// ACL mínima hasta tener credenciales por device (Fases 1/2):
+// - Un device se conecta sin usuario, con clientId "PPC-<MAC>", y sólo puede
+//   publicar presence/info/control_response/link_code y suscribirse dentro de
+//   devices/<MAC>/...
+// - Un cliente con MQTT_ADMIN_USER / MQTT_ADMIN_PASSWORD (.env) tiene acceso
+//   total: debug con MQTT Explorer y el MQTT Agent de OpenRemote en la PoC.
+// - Cualquier otro cliente se rechaza.
+// Limitación conocida: no autentica al device. Quien conozca una MAC puede
+// hacerse pasar por ese device (y desconectarlo). Lo cierra el usuario/clave
+// por device de la Fase 1/2.
+// Los publish internos (aedesBroker.publish) no pasan por esta ACL.
+const DEVICE_CLIENT_ID = /^PPC-([0-9A-F]{12})$/i;
+const DEVICE_PUBLISH_ACTIONS = new Set(["presence", "info", "control_response", "link_code"]);
+const MQTT_ADMIN_USER = process.env.MQTT_ADMIN_USER || "";
+const MQTT_ADMIN_PASSWORD = process.env.MQTT_ADMIN_PASSWORD || "";
+
+function safeEqual(a, b) {
+  const bufA = Buffer.from(String(a));
+  const bufB = Buffer.from(String(b));
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
+
+function deviceIdOfClient(client) {
+  const match = client && DEVICE_CLIENT_ID.exec(client.id);
+  return match ? match[1].toUpperCase() : null;
+}
+
+function mqttAuthError(returnCode, message) {
+  const err = new Error(message);
+  err.returnCode = returnCode; // 4 = usuario/clave inválidos, 5 = no autorizado
+  return err;
+}
+
+const aedesBroker = aedes({
+  authenticate(client, username, password, callback) {
+    if (username) {
+      const valid = MQTT_ADMIN_USER && MQTT_ADMIN_PASSWORD &&
+        safeEqual(username, MQTT_ADMIN_USER) &&
+        safeEqual(password ? password.toString() : "", MQTT_ADMIN_PASSWORD);
+      if (valid) {
+        client.ppcAdmin = true;
+        console.log(`[AEDES] Cliente admin conectado: ${client.id}`);
+        return callback(null, true);
+      }
+      console.warn(`[AEDES] Conexión rechazada: credenciales inválidas (clientId ${client.id})`);
+      return callback(mqttAuthError(4, "Bad username or password"), false);
+    }
+    if (deviceIdOfClient(client)) return callback(null, true);
+    console.warn(`[AEDES] Conexión rechazada: clientId ${client.id} no es un device y no trae credenciales`);
+    return callback(mqttAuthError(5, "Not authorized"), false);
+  },
+
+  authorizePublish(client, packet, callback) {
+    if (!client || client.ppcAdmin) return callback(null);
+    const deviceId = deviceIdOfClient(client);
+    const parts = packet.topic.split("/");
+    const allowed = deviceId && parts.length === 3 &&
+      parts[0] === "devices" &&
+      parts[1].toUpperCase() === deviceId &&
+      DEVICE_PUBLISH_ACTIONS.has(parts[2]);
+    if (allowed) return callback(null);
+    console.warn(`[AEDES] Publish denegado: ${client.id} -> ${packet.topic}`);
+    return callback(new Error("Publish no autorizado"));
+  },
+
+  authorizeSubscribe(client, sub, callback) {
+    if (client.ppcAdmin) return callback(null, sub);
+    const deviceId = deviceIdOfClient(client);
+    const parts = sub.topic.split("/");
+    const allowed = deviceId && parts.length === 3 &&
+      parts[0] === "devices" &&
+      parts[1].toUpperCase() === deviceId;
+    if (allowed) return callback(null, sub);
+    console.warn(`[AEDES] Suscripción denegada: ${client.id} -> ${sub.topic}`);
+    return callback(null, null); // el cliente recibe granted=128
+  }
+});
 
 const mqttServer = net.createServer(aedesBroker.handle);
 mqttServer.listen(1883, () => {
@@ -637,48 +799,11 @@ aedesBroker.on("publish", async (packet, client) => {
           console.error("[AEDES] Error al procesar mensaje de presencia:", parseErr);
         }
       }
-      // Manejo de vinculaciones
-      else if (action === "link") {
-        try {
-          const payload = JSON.parse(packet.payload.toString());
-        
-          try {
-            const decoded = await verifyClerkToken(payload.jwt);
-            const user_id = decoded.sub;
-            
-            // Actualizar solo la información de vinculación
-            db.run(
-              "UPDATE devices SET user_id = ?, linked_at = CURRENT_TIMESTAMP WHERE device_id = ?",
-              [user_id, device_id],
-              (err) => {
-                if (err) {
-                  console.error("[DB] Error:", err);
-                  return;
-                }
-                
-                console.log(`[AEDES] Vinculado ${device_id} a ${user_id}`);
-                
-                // Confirmar al dispositivo
-                aedesBroker.publish({
-                  topic: `devices/${device_id}/ack`,
-                  payload: JSON.stringify({ linked: true, user_id })
-                });
-                
-                broadcastDeviceList();
-              }
-            );
-          } catch (authErr) {
-            console.error("[AUTH] Error al verificar token:", authErr);
-            // Informar al dispositivo del error de autenticación
-            aedesBroker.publish({
-              topic: `devices/${device_id}/ack`,
-              payload: JSON.stringify({ linked: false, error: "Token de autenticación inválido" })
-            });
-          }
-        } catch (parseErr) {
-          console.error("[AEDES] Error al procesar mensaje de vinculación:", parseErr);
-        }
-      }
+      // "link": ya no se procesa. Era el flujo viejo en el que el device
+      // reenviaba un JWT de Clerk; ahora la vinculación es por código (WS) y
+      // el único que publica en devices/{id}/link es este backend, para avisar
+      // al device. Antes ese aviso volvía a entrar acá, fallaba la verificación
+      // del "JWT" y le mandaba al device un ack de error espurio.
       // Manejo de información del dispositivo (con merge para dispositivos "full" que envían múltiples mensajes)
       else if (action === "info") {
         try {
@@ -803,8 +928,9 @@ aedesBroker.on("client", (client) => {
   
   // Podemos agregar un timeout para verificar si es un dispositivo conocido
   // y aún no ha enviado un mensaje de presencia
+  // (los clientes admin, como el MQTT Agent de OpenRemote, no son devices)
   setTimeout(() => {
-    if (client && !clientToDeviceMap.has(client.id)) {
+    if (client && !client.ppcAdmin && !clientToDeviceMap.has(client.id)) {
       console.log(`[AEDES] Client ${client.id} conectado pero sin identificar después de 5 segundos`);
     }
   }, 5000);
@@ -898,6 +1024,14 @@ app.get('/api/clerk-config', (req, res) => {
 // Proteger todas las rutas API con el middleware de autenticación
 app.use('/api', authMiddleware);
 
+// Rutas de admin: además de estar logueado, hay que tener rol admin en Clerk
+async function requireAdmin(req, res, next) {
+  if (await isAdmin(req.userId)) return next();
+  console.log(`[API] ${req.method} ${req.originalUrl} rechazado: ${req.userId} no es admin`);
+  return res.status(403).json({ error: 'Se requiere rol admin' });
+}
+app.use('/api/admin', requireAdmin);
+
 // API para obtener dispositivos (ahora filtrados por el usuario autenticado)
 app.get("/api/devices", (req, res) => {
   // El usuario está autenticado, obtener sus dispositivos
@@ -934,7 +1068,8 @@ app.get("/api/devices", (req, res) => {
 });
 
 // API para obtener dispositivos disponibles para vincular (no vinculados a ningún usuario)
-app.get("/api/devices/available", (req, res) => {
+// Sólo admin: junto con el link por ID permitía quedarse con cualquier device libre sin código
+app.get("/api/devices/available", requireAdmin, (req, res) => {
   db.all("SELECT * FROM devices WHERE is_online = 1 AND user_id IS NULL ORDER BY last_seen DESC", (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
     res.json(rows.map(device => ({
@@ -945,8 +1080,8 @@ app.get("/api/devices/available", (req, res) => {
   });
 });
 
-// API para vincular un dispositivo al usuario autenticado
-app.post("/api/devices/:deviceId/link", (req, res) => {
+// API para vincular un dispositivo al usuario autenticado, por ID y sin código: sólo admin
+app.post("/api/devices/:deviceId/link", requireAdmin, (req, res) => {
   const { deviceId } = req.params;
   const userId = req.userId;
   
