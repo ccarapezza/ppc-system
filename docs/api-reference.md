@@ -143,18 +143,16 @@ Configures clock mode.
 
 ### Device Linking
 
-#### `POST /link-device`
+#### `GET /link-code`
 
-Links device to a user account via Clerk JWT token verification.
-
-**Parameters** (form data):
-| Parameter | Required | Description |
-|-----------|----------|-------------|
-| `token` | yes | Clerk JWT token |
+Returns the current link code: 6 characters, rotated every 5 minutes and also
+published (retained) on `devices/<MAC>/link_code` as `{code, previous}`. The
+customer types it in the portal, which links the board to their account in
+OpenRemote (`ppc-web-portal/src/app/api/devices/link/route.ts`).
 
 **Response:**
 ```json
-{ "success": true, "message": "Token verified and device linking initiated" }
+{ "code": "A3X7K9", "device_id": "AA:BB:CC:DD:EE:FF", "device_name": "PPC Device" }
 ```
 
 ---

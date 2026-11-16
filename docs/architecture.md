@@ -316,7 +316,7 @@ pio run -t upload -e ppc-timer  # flash timer device
 | `/wifi-scan` | GET | Available networks |
 | `/wifi-connect` | POST | Connect to a network (ssid, password) |
 | `/wifi-disconnect` | POST | Disconnect from current network |
-| `/link-device` | POST | Link device to user via Clerk JWT |
+| `/link-code` | GET | Current link code (to link the board in the portal) |
 | `/get-time` | GET | Current RTC time |
 | `/clock-status` | GET | NTP/RTC sync status |
 | `/set-clock` | POST | Set time mode (ntp/manual) |
