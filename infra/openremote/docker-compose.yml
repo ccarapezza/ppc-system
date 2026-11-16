@@ -2,8 +2,9 @@
 #
 # Copia del docker-compose.yml oficial de OpenRemote 1.34.0
 # (https://raw.githubusercontent.com/openremote/core/1.34.0/docker-compose.yml).
-# Único cambio: el manager monta deployment/manager/app, donde vive la marca
-# PPC (manager_config.json + imágenes). Configuración en .env (ver .env.example).
+# Cambios: el manager monta deployment/manager/app, donde vive la marca PPC
+# (manager_config.json + imágenes), y acepta OR_WEBSERVER_ALLOWED_ORIGINS
+# (CORS para el portal). Configuración en .env (ver .env.example).
 #
 #   docker compose up -d        # levantar
 #   docker compose ps           # estado (tarda ~2 min en quedar healthy)
@@ -84,6 +85,8 @@ services:
       OR_METRICS_ENABLED: ${OR_METRICS_ENABLED:-true}
       OR_HOSTNAME: ${OR_HOSTNAME:-localhost}
       OR_ADDITIONAL_HOSTNAMES:
+      # Orígenes que pueden usar la API desde el navegador (portal PPC)
+      OR_WEBSERVER_ALLOWED_ORIGINS: ${OR_WEBSERVER_ALLOWED_ORIGINS:-}
       OR_SSL_PORT: ${OR_SSL_PORT:--1}
       OR_DEV_MODE: ${OR_DEV_MODE:-false}
 

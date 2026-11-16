@@ -7,7 +7,7 @@ Crea (o reutiliza) en el realm ppc:
     devices/<MAC>/{info,presence,control}.
 
 Uso:
-  python3 provision_device.py AABBCCDDEEFF [--name "Carpa 1"] [--outputs 2]
+  python3 provision_device.py AABBCCDDEEFF [--name "Carpa 1"] [--outputs 2] [--type board]
 
 Lee credenciales de:
   infra/openremote/.env  -> OR_PPC_CLIENT_ID / OR_PPC_CLIENT_SECRET
@@ -141,7 +141,7 @@ def ensure_agent(orc, mqtt_user, mqtt_pass, host, port):
     return agent["id"]
 
 
-def device_attributes(agent_id, mac, outputs):
+def device_attributes(agent_id, mac, outputs, device_type=None):
     t_info = f"devices/{mac}/info"
 
     def link(**kw):
@@ -177,6 +177,13 @@ def device_attributes(agent_id, mac, outputs):
                            "Memoria libre (bytes)"),
         "uptime": sensor("uptime", "positiveInteger", "$.uptime", '"uptime"',
                          "Tiempo encendido", ["second"], history=False),
+        # Identidad de la placa, para el portal (elige paneles según el tipo)
+        "deviceId": attr("deviceId", "text", mac, label="ID de la placa",
+                         readOnly=True, accessRestrictedRead=True),
+        "deviceType": attr("deviceType", "text", device_type, label="Tipo de placa", readOnly=True,
+                           accessRestrictedRead=True,
+                           agentLink=link(subscriptionTopic=f"devices/{mac}/presence",
+                                          valueFilters=jsonpath("$.device_type"))),
         "online": attr("online", "boolean", label="En línea", readOnly=True,
                        accessRestrictedRead=True, storeDataPoints=True, ruleState=True,
                        agentLink=link(subscriptionTopic=f"devices/{mac}/presence",
@@ -283,6 +290,9 @@ def main():
     ap.add_argument("mac", help="MAC de la placa sin separadores, p. ej. AABBCCDDEEFF")
     ap.add_argument("--name", help="nombre del asset (por defecto PPC <MAC>)")
     ap.add_argument("--outputs", type=int, default=2, help="cantidad de salidas digitales")
+    ap.add_argument("--type", dest="device_type",
+                    help="tipo de placa (board, full, timer, thm...). Si no se indica, se toma "
+                         "del próximo mensaje de presencia de la placa")
     args = ap.parse_args()
 
     mac = args.mac.replace(":", "").upper()
@@ -299,7 +309,7 @@ def main():
                             int(os.environ.get("BROKER_PORT", "1883")))
 
     name = args.name or f"PPC {mac}"
-    attributes = device_attributes(agent_id, mac, args.outputs)
+    attributes = device_attributes(agent_id, mac, args.outputs, args.device_type)
     attributes["notes"] = attr("notes", "text", f"Placa PPC, MAC {mac}")
     existing = orc.find_asset(name, "ThingAsset")
     if existing:
