@@ -281,8 +281,11 @@ void MqttClient::generateAndPublishLinkCode() {
 
     if (mqttClient.connected() && !deviceId.isEmpty()) {
         String topic = "devices/" + deviceId + "/link_code";
-        String payload = "{\"code\":\"" + currentLinkCode + "\"}";
-        mqttClient.publish(topic.c_str(), payload.c_str());
+        // "previous" da margen a quien leyó el código justo antes de rotar.
+        // Retenido: la nube conoce el código vigente aunque se reconecte.
+        String payload = "{\"code\":\"" + currentLinkCode +
+                         "\",\"previous\":\"" + previousLinkCode + "\"}";
+        mqttClient.publish(topic.c_str(), payload.c_str(), true);
         logger.logf(LOG_INFO, "Link code published: %s", currentLinkCode.c_str());
     }
 }
