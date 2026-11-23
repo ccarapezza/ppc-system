@@ -14,29 +14,44 @@ servicio deja de ser necesario.
 ```bash
 cp .env.example .env    # y completar MQTT_ADMIN_USER / MQTT_ADMIN_PASSWORD
 pnpm install
-pnpm start              # broker en el puerto 1883 (MQTT_PORT)
-pnpm test               # tests de la ACL (levanta otro broker en el 18883)
+pnpm start
+pnpm test               # tests (levanta otro broker en puertos aparte)
 ```
 
-## Tópicos y ACL
+| Entrada | Para quién | Dónde escucha |
+|---|---|---|
+| TLS (`MQTT_TLS_PORT`, 8883) | sólo placas, cada una con su credencial | toda la red: es lo único que sale |
+| sin cifrar (`MQTT_PORT`, 1883) | sólo administración: MQTT Agent de OpenRemote, MQTT Explorer | `MQTT_BIND`, por defecto 127.0.0.1 |
+
+El certificado es el de `infra/hawkbit/certs/` (lo emite `setup.sh`, firmado por
+la autoridad que traen las placas). Si se renueva, el broker lo toma solo.
+
+## Credenciales de las placas
+
+Cada placa entra con clientId `PPC-<MAC>`, usuario `<MAC>` y una clave
+aleatoria de 256 bits que existe sólo en ella. Acá queda el hash, en
+`devices.json` (fuera de git):
+
+```json
+{ "AABBCCDDEEFF": { "hash": "<sha256 de la clave>", "since": "2026-11-22" } }
+```
+
+Lo escribe `infra/factory/board.py` al dar de alta la placa. El broker lo
+relee solo: una credencial cambiada o dada de baja (`board.py disable`) corta
+la conexión que la usaba en segundos. Un archivo roto no desconecta a nadie.
+
+## Tópicos y permisos
 
 Cada placa usa `devices/<MAC>/<acción>`:
 
 | Acción | Quién publica | Contenido |
 |---|---|---|
 | `presence` | placa (retenido, también como LWT) | `{device_id, device_name, device_type, status: online/offline}` |
-| `info` | placa (periódico y tras cada orden) | lecturas, salidas, diagnóstico |
+| `info` | placa (periódico y tras cada orden) | lecturas, salidas, diagnóstico y versión de firmware |
 | `link_code` | placa (retenido, rota cada 5 min) | `{code, previous}` |
 | `control_response` | placa | resultado de una orden |
 | `control` | OpenRemote | `{type: "digital_output", output_id, state}` |
 | `request_info` | OpenRemote | pide un `info` |
 
-- Una placa entra con clientId `PPC-<MAC>` y sin credenciales. Sólo puede
-  publicar `presence`, `info`, `control_response` y `link_code` de su propia
-  MAC, y suscribirse dentro de `devices/<MAC>/`.
-- Un cliente con `MQTT_ADMIN_USER` / `MQTT_ADMIN_PASSWORD` tiene acceso total
-  (el MQTT Agent de OpenRemote, o MQTT Explorer para depurar).
-- Cualquier otro cliente se rechaza.
-
-Limitación conocida: la placa no se autentica, así que quien conozca una MAC
-puede hacerse pasar por ella. Lo resuelven las credenciales por placa.
+Una placa sólo puede publicar `presence`, `info`, `control_response` y
+`link_code` de su propia MAC, y suscribirse dentro de `devices/<MAC>/`.

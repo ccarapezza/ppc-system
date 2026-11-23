@@ -24,7 +24,7 @@ la clave privada de firma las placas lo rechazan.
 Requiere el stack de `infra/openremote/` levantado (usa su PostgreSQL).
 
 ```bash
-OTA_HOSTS=<IP de la PC>,ota.cc-lab.space ./setup.sh   # nombres con los que las placas ven el servidor
+BOARD_HOSTS=<IP de la PC>,ota.cc-lab.space,mqtt.cc-lab.space ./setup.sh   # nombres con los que las placas ven los servidores
 docker compose up -d
 ./ota.py init                                        # consulta cada 15 min, credencial por placa
 ./ota.py trust                                       # claves públicas -> firmware (recompilar)
@@ -36,8 +36,10 @@ docker compose up -d
 
 ## Uso
 
+Las placas se dan de alta con `infra/factory/board.py register` (credencial
+MQTT, hawkBit, OpenRemote y grabado por USB, todo junto).
+
 ```bash
-./ota.py enroll AABBCCDDEEFF --port /dev/ttyUSB0 --url https://ota.cc-lab.space:8443   # en fábrica
 ./ota.py release ppc-board                     # versión: archivo VERSION de la raíz
 ./ota.py assign AABBCCDDEEFF ppc-board 1.2.0   # primero UNA placa
 ./ota.py status
@@ -49,7 +51,7 @@ docker compose up -d
 |---|---|---|---|
 | `sign-primary.key` | firmar el firmware | usar la de respaldo | se puede instalar firmware ajeno si además toman el servidor |
 | `sign-backup.key` | repuesto de la anterior | ninguna placa afectada | ídem |
-| `ca.key` | firmar el certificado del servidor | al vencer, las placas no se conectan | se puede hacer pasar por el servidor (no instalar firmware) |
+| `ca.key` | firmar el certificado de los servidores (MQTT y OTA) | al vencer, las placas no se conectan | se puede hacer pasar por el servidor: recibir datos y mandar órdenes (no instalar firmware) |
 
 **Respaldarlas fuera de la PC antes de vender la primera placa**, y guardar
 `sign-backup.key` en otro lugar. Sin ninguna de las dos claves de firma, las
