@@ -177,6 +177,9 @@ def device_attributes(agent_id, mac, outputs, device_type=None):
                            "Memoria libre (bytes)"),
         "uptime": sensor("uptime", "positiveInteger", "$.uptime", '"uptime"',
                          "Tiempo encendido", ["second"], history=False),
+        # Versión del firmware (la publica la placa junto con su diagnóstico)
+        "firmwareVersion": sensor("firmwareVersion", "text", "$.fw", '"fw"', "Versión de firmware",
+                                  history=False),
         # Identidad de la placa, para el portal (elige paneles según el tipo)
         "deviceId": attr("deviceId", "text", mac, label="ID de la placa",
                          readOnly=True, accessRestrictedRead=True),

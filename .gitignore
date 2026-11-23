@@ -8,3 +8,8 @@ PPC-*.zip
 infra/openremote/.env*
 !infra/openremote/.env.example
 infra/openremote/certs/
+
+# hawkBit: secretos y certificados locales
+infra/hawkbit/.env*
+!infra/hawkbit/.env.example
+infra/hawkbit/certs/

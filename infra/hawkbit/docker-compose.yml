@@ -1,0 +1,65 @@
+# hawkBit para PPC: actualización remota (OTA) del firmware de las placas.
+#
+#   ./setup.sh                  # secretos, base, certificados (idempotente)
+#   docker compose up -d
+#
+# - hawkbit:     servidor de actualizaciones. Usa su propia base en el
+#                PostgreSQL de OpenRemote (red openremote_default).
+# - hawkbit-ui:  consola de administración, sólo en 127.0.0.1.
+# - ddi-proxy:   lo ÚNICO que ve la red: el API de las placas (DDI) con TLS.
+#                La administración y la API de gestión no salen de la PC.
+name: hawkbit
+
+services:
+  hawkbit:
+    image: hawkbit/hawkbit-update-server:${HAWKBIT_VERSION:-1.2.0}
+    restart: always
+    environment:
+      PROFILES: postgresql
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgresql:5432/hawkbit
+      SPRING_DATASOURCE_USERNAME: hawkbit
+      SPRING_DATASOURCE_PASSWORD: ${HAWKBIT_DB_PASSWORD:?ejecutá ./setup.sh}
+      # El PostgreSQL de OpenRemote tiene 50 conexiones en total
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 8
+      JAVA_TOOL_OPTIONS: -Xmx512m
+      SPRING_APPLICATION_JSON: >-
+        {"hawkbit.security.user.admin.tenant":"DEFAULT",
+         "hawkbit.security.user.admin.password":"{noop}${HAWKBIT_ADMIN_PASSWORD:?ejecutá ./setup.sh}",
+         "hawkbit.security.user.admin.roles":"TENANT_ADMIN",
+         "hawkbit.server.ddi.security.authentication.targettoken.enabled":true,
+         "server.forward-headers-strategy":"framework",
+         "springdoc.swagger-ui.enabled":false}
+    volumes:
+      - artifacts:/app/artifactrepo
+    ports:
+      - "127.0.0.1:8090:8080"
+    networks: [openremote]
+
+  hawkbit-ui:
+    image: hawkbit/hawkbit-ui:${HAWKBIT_VERSION:-1.2.0}
+    restart: always
+    environment:
+      SPRING_APPLICATION_JSON: '{"hawkbit.server.mgmtUrl":"http://hawkbit:8080"}'
+    ports:
+      - "127.0.0.1:8088:8088"
+    depends_on: [hawkbit]
+    networks: [openremote]
+
+  ddi-proxy:
+    image: nginx:1.29-alpine
+    restart: always
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    ports:
+      - "${DDI_BIND:-0.0.0.0}:8443:8443"
+    depends_on: [hawkbit]
+    networks: [openremote]
+
+volumes:
+  artifacts:
+
+networks:
+  openremote:
+    external: true
+    name: openremote_default
