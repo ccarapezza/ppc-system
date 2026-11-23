@@ -4,9 +4,10 @@
   ota.py init [--polling 00:15:00]  configura hawkBit (cada cuánto consultan las placas)
   ota.py trust                      genera lib/ppc-base/src/ota/ota_trust.h (claves públicas)
   ota.py release ENV                compila, firma, verifica y publica la versión actual
-  ota.py enroll MAC [--port TTY]    da de alta la placa y, con --port, le graba su credencial por USB
   ota.py assign MAC ENV VERSION     le asigna una versión a UNA placa
   ota.py status [MAC]               estado de las placas y de sus actualizaciones
+
+Las placas se dan de alta con infra/factory/board.py.
 
 Para varias placas a la vez usar un "rollout" en la consola (http://127.0.0.1:8088),
 filtrando por el atributo fw_env y empezando por un grupo chico.
@@ -208,46 +209,13 @@ def cmd_release(args):
     print(f"publicada {env} {version}: {len(signed)} bytes, sha256 {digest[:16]}…, conjunto #{ds['id']}")
 
 
-def cmd_enroll(args):
-    mac = normalize_mac(args.mac)
+def enroll_target(mac, name=None):
+    """Da de alta la placa (si falta) y devuelve su credencial OTA."""
     target = api("GET", f"/targets/{mac}", ok404=True)
     if not target:
-        target = api("POST", "/targets", [{"controllerId": mac, "name": args.name or f"PPC {mac}",
+        target = api("POST", "/targets", [{"controllerId": mac, "name": name or f"PPC {mac}",
                                            "securityToken": secrets.token_hex(16)}])[0]
-        print(f"placa {mac} dada de alta en hawkBit")
-    else:
-        print(f"placa {mac} ya estaba dada de alta")
-    if args.port:
-        token = api("GET", f"/targets/{mac}")["securityToken"]
-        provision(args.port, args.url, token)
-
-
-def provision(port, url, token):
-    """Graba en la placa, por USB, la dirección del servidor OTA y su credencial."""
-    try:
-        import serial
-    except ImportError:
-        os.execv(str(Path.home() / ".platformio/penv/bin/python"),
-                 ["python", *sys.argv])  # el Python de PlatformIO trae pyserial
-    s = serial.Serial()
-    s.port, s.baudrate, s.timeout = port, 115200, 0.2
-    s.dtr = s.rts = False
-    s.open()
-    # Abrir el puerto reinicia la placa y al arrancar puede estar ocupada varios
-    # segundos (Wi-Fi): se insiste hasta que confirme
-    line = b"\nppc-provision " + json.dumps({"url": url, "token": token}, separators=(",", ":")).encode() + b"\n"
-    seen, start, last = b"", time.time(), 0.0
-    while time.time() - start < 60:
-        if time.time() - start > 4 and time.time() - last > 3:
-            s.write(line)
-            last = time.time()
-        seen = (seen + s.read(512))[-4096:]
-        if b"ppc-provision ok" in seen:
-            print(f"credencial grabada en la placa ({time.time() - start:.0f} s)")
-            return
-        if b"ppc-provision error" in seen:
-            die("la placa rechazó la credencial")
-    die("la placa no respondió en 60 s. ¿Tiene el firmware con OTA?")
+    return api("GET", f"/targets/{mac}")["securityToken"]
 
 
 def cmd_assign(args):
@@ -279,9 +247,6 @@ def main():
     p = sub.add_parser("init"); p.add_argument("--polling", default="00:15:00"); p.set_defaults(func=cmd_init)
     sub.add_parser("trust").set_defaults(func=cmd_trust)
     p = sub.add_parser("release"); p.add_argument("env"); p.set_defaults(func=cmd_release)
-    p = sub.add_parser("enroll"); p.add_argument("mac"); p.add_argument("--name"); p.add_argument("--port")
-    p.add_argument("--url", default=os.environ.get("OTA_URL", "https://ota.cc-lab.space:8443"))
-    p.set_defaults(func=cmd_enroll)
     p = sub.add_parser("assign"); p.add_argument("mac"); p.add_argument("env"); p.add_argument("version")
     p.set_defaults(func=cmd_assign)
     p = sub.add_parser("status"); p.add_argument("mac", nargs="?"); p.set_defaults(func=cmd_status)

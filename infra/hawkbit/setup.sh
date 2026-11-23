@@ -12,9 +12,9 @@ set -eu
 cd "$(dirname "$0")"
 KEYS="${PPC_OTA_KEYS:-$HOME/.ppc-ota-keys}"
 PG_CONTAINER="${PG_CONTAINER:-openremote-postgresql-1}"
-# Nombres con los que las placas ven el servidor. BearSSL sólo compara nombres
-# DNS, por eso las IP van también como DNS.
-OTA_HOSTS="${OTA_HOSTS:-localhost}"
+# Nombres con los que las placas ven los servidores (MQTT y OTA). BearSSL sólo
+# compara nombres DNS, por eso las IP van también como DNS.
+BOARD_HOSTS="${BOARD_HOSTS:-localhost}"
 
 umask 077
 rand() { openssl rand -base64 30 | tr -d '/+=\n' | cut -c1-32; }
@@ -51,24 +51,30 @@ if [ ! -f "$KEYS/ca.key" ]; then
   echo "CA de las placas creada (20 años)"
 fi
 
-# 4. Certificado del proxy. Se vuelve a emitir con cada corrida: las placas
-#    confían en la CA, así que se puede renovar sin tocarlas.
+# 4. Certificado de los servidores de las placas (OTA y MQTT). Se vuelve a emitir
+#    con cada corrida: las placas confían en la CA, así que se puede renovar sin
+#    tocarlas. Empieza a valer desde la fecha de la CA: una placa que todavía no
+#    tiene hora de internet valida con la fecha de su firmware.
 mkdir -p certs
 [ -f certs/server.key ] || openssl ecparam -name prime256v1 -genkey -noout -out certs/server.key
-san=""; i=0
-for h in $(echo "$OTA_HOSTS" | tr ',' ' '); do
+since=$(date -u -d "$(openssl x509 -in "$KEYS/ca.pem" -noout -startdate | cut -d= -f2)" +%Y%m%d%H%M%SZ)
+until=$(date -u -d "+397 days" +%Y%m%d%H%M%SZ)
+san=""
+for h in $(echo "$BOARD_HOSTS" | tr ',' ' '); do
   san="${san}DNS:$h,"
   echo "$h" | grep -Eq '^[0-9.]+$' && san="${san}IP:$h,"
 done
-openssl req -new -key certs/server.key -subj "/CN=$(echo "$OTA_HOSTS" | cut -d, -f1)" \
-  | openssl x509 -req -sha256 -days 397 -CA "$KEYS/ca.pem" -CAkey "$KEYS/ca.key" -CAcreateserial \
-      -extfile /dev/fd/3 -out certs/server.pem 3<<EXT 2>/dev/null
+openssl req -new -key certs/server.key -subj "/CN=$(echo "$BOARD_HOSTS" | cut -d, -f1)" \
+  | openssl x509 -req -sha256 -not_before "$since" -not_after "$until" -CA "$KEYS/ca.pem" -CAkey "$KEYS/ca.key" -CAcreateserial \
+      -extfile /dev/fd/3 -out certs/server.pem.new 3<<EXT 2>/dev/null
 basicConstraints=CA:FALSE
 keyUsage=critical,digitalSignature
 extendedKeyUsage=serverAuth
 subjectAltName=${san%,}
 EXT
+openssl verify -CAfile "$KEYS/ca.pem" certs/server.pem.new >/dev/null
+cat certs/server.pem.new > certs/server.pem && rm certs/server.pem.new  # mismo archivo: está montado en nginx
 cp "$KEYS/ca.pem" certs/ca.pem
 # nginx corre como root al arrancar y lee la clave; los demás no
 chmod 600 certs/server.key; chmod 644 certs/server.pem certs/ca.pem
-echo "certificado del proxy emitido para: $OTA_HOSTS (397 días)"
+echo "certificado del proxy emitido para: $BOARD_HOSTS (397 días)"

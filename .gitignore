@@ -13,3 +13,6 @@ infra/openremote/certs/
 infra/hawkbit/.env*
 !infra/hawkbit/.env.example
 infra/hawkbit/certs/
+
+# Fábrica: direcciones de esta instalación
+infra/factory/.env

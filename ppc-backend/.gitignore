@@ -55,3 +55,5 @@ Thumbs.db
 .env.development
 .env.test
 .env.production
+# Credenciales de las placas (hashes)
+devices.json*
