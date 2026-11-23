@@ -8,6 +8,8 @@
 #include "WifiCredentialStorage.h"
 #include "ArduinoJson.h"
 #include "core/Runtime.h"
+#include "ota/FirmwareInfo.h"
+#include "ota/OtaService.h"
 
 // Broker MQTT. Se puede cambiar al compilar sin tocar el código, p. ej. para
 // una PoC local: PPC_MQTT_HOST=<IP de la PC> pio run -e ppc-sim
@@ -32,6 +34,7 @@ Log logger("192.168.0.214", 5140, "syslog", "esp8266", 115200);
 MqttClient mqttClient;
 
 static Runtime runtime;
+static ota::OtaService otaService;
 
 PpcApplication::PpcApplication(const char* deviceName, const char* deviceType)
     : _deviceName(deviceName)
@@ -43,6 +46,9 @@ Log& PpcApplication::logger() { return ::logger; }
 MqttClient& PpcApplication::mqtt() { return mqttClient; }
 
 void PpcApplication::init() {
+    // Antes que nada: si una actualización dejó la placa inestable, vuelve atrás
+    ota::OtaService::earlyBoot();
+
     ::logger.init();
     ::logger.logf(LOG_INFO, "Booting %s...", _deviceName);
 
@@ -138,6 +144,13 @@ void PpcApplication::start() {
     Clock& clock = Clock::getInstance();
     clock.start();
 
+    // Mientras se baja una actualización se sigue atendiendo lo que no puede
+    // esperar: temporizador, sensores y conexión
+    otaService.begin(_deviceId, &mqttClient, &::logger, [] {
+        ppcConnection.run();
+        runtime.loopAll();
+    });
+
     ::logger.logf(LOG_INFO, "%s setup complete", _deviceName);
 }
 
@@ -148,6 +161,7 @@ void PpcApplication::loop() {
     runtime.loopAll();
     mqttClient.loop();
     publishPeriodically();
+    otaService.loop();
 }
 
 // Publica las lecturas apenas conecta y después cada PPC_PUBLISH_INTERVAL_MS
@@ -169,6 +183,7 @@ void PpcApplication::publishPeriodically() {
 void PpcApplication::publishDiagnostics() {
     String payload = "{\"rssi\":" + String(WiFi.RSSI())
                    + ",\"freeHeap\":" + String(ESP.getFreeHeap())
-                   + ",\"uptime\":" + String(millis() / 1000) + "}";
+                   + ",\"uptime\":" + String(millis() / 1000)
+                   + ",\"fw\":\"" + ota::runningFirmware().version + "\"}";
     mqttClient.publish(("devices/" + _deviceId + "/info").c_str(), payload.c_str());
 }

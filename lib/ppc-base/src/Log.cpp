@@ -39,3 +39,14 @@ void Log::logf(uint8_t priority, const char* format, ...) {
     syslog.log(priority, buffer);
     Serial.println(buffer); // Envía el mensaje por Serial
 }
+
+void Log::logf_P(uint8_t priority, PGM_P format, ...) {
+    if (!initialized) return; // No hacer nada si no está inicializado
+    char buffer[100]; // Asegúrate de que el buffer sea lo suficientemente grande
+    va_list args;
+    va_start(args, format);
+    vsnprintf_P(buffer, sizeof(buffer), format, args);
+    va_end(args);
+    syslog.log(priority, buffer);
+    Serial.println(buffer); // Envía el mensaje por Serial
+}

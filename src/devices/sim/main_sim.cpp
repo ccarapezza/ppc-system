@@ -1,3 +1,4 @@
+#include <ESP8266WiFi.h>
 #include "PpcApplication.h"
 #include "DigitalOutput.h"
 #include "GpioOutput.h"
@@ -11,6 +12,14 @@
 //  - los dos LEDs de la placa hacen de relés (ambos se prenden con LOW)
 //  - temperatura y humedad salen de un sensor simulado con un "día" de 30 min;
 //    el VPD y la etapa los calcula el mismo código que en las placas reales
+// Fallas a propósito, para probar la vuelta atrás de la OTA:
+//   PLATFORMIO_BUILD_FLAGS=-DPPC_TEST_FAULT=n pio run -e ppc-sim
+//   1 se cuelga al arrancar   2 se cuelga a los 30 s
+//   3 bucle infinito (watchdog)   4 nunca se conecta al Wi-Fi
+#ifndef PPC_TEST_FAULT
+#define PPC_TEST_FAULT 0
+#endif
+
 #define LED_ESP12_PIN D4  // GPIO2: LED azul del módulo ESP-12
 #define LED_BOARD_PIN D0  // GPIO16: LED rojo de la placa NodeMCU
 
@@ -40,8 +49,19 @@ void setup() {
                                 app.deviceId().c_str()));
 
     app.start();
+
+#if PPC_TEST_FAULT == 1
+    abort();
+#elif PPC_TEST_FAULT == 3
+    while (true) {}
+#endif
 }
 
 void loop() {
+#if PPC_TEST_FAULT == 2
+    if (millis() > 30000) abort();
+#elif PPC_TEST_FAULT == 4
+    if (WiFi.status() != WL_DISCONNECTED) WiFi.disconnect();
+#endif
     app.loop();
 }
