@@ -7,7 +7,7 @@ const char* WifiCredentialStorage::CREDENTIALS_FILE = "/wifi_credentials.json";
 
 bool WifiCredentialStorage::init() {
     if (!LittleFS.begin()) {
-        logger.log(LOG_ERR, "Failed to initialize LittleFS");
+        logger.logf_P(LOG_ERR, PSTR("Failed to initialize LittleFS"));
         return false;
     }
     return true;
@@ -22,19 +22,19 @@ bool WifiCredentialStorage::saveCredentials(const String& ssid, const String& pa
     // Open file for writing
     File file = LittleFS.open(CREDENTIALS_FILE, "w");
     if (!file) {
-        logger.log(LOG_ERR, "Failed to open credentials file for writing");
+        logger.logf_P(LOG_ERR, PSTR("Failed to open credentials file for writing"));
         return false;
     }
     
     // Serialize JSON to file
     if (serializeJson(doc, file) == 0) {
-        logger.log(LOG_ERR, "Failed to write credentials to file");
+        logger.logf_P(LOG_ERR, PSTR("Failed to write credentials to file"));
         file.close();
         return false;
     }
     
     file.close();
-    logger.logf(LOG_INFO, "Saved WiFi credentials for network: %s", ssid.c_str());
+    logger.logf_P(LOG_INFO, PSTR("Saved WiFi credentials for network: %s"), ssid.c_str());
     return true;
 }
 
@@ -46,7 +46,7 @@ bool WifiCredentialStorage::loadCredentials(String& ssid, String& password) {
     // Open file for reading
     File file = LittleFS.open(CREDENTIALS_FILE, "r");
     if (!file) {
-        logger.log(LOG_ERR, "Failed to open credentials file for reading");
+        logger.logf_P(LOG_ERR, PSTR("Failed to open credentials file for reading"));
         return false;
     }
     
@@ -56,7 +56,7 @@ bool WifiCredentialStorage::loadCredentials(String& ssid, String& password) {
     file.close();
     
     if (error) {
-        logger.logf(LOG_ERR, "Failed to parse credentials file: %s", error.c_str());
+        logger.logf_P(LOG_ERR, PSTR("Failed to parse credentials file: %s"), error.c_str());
         return false;
     }
     
@@ -64,7 +64,7 @@ bool WifiCredentialStorage::loadCredentials(String& ssid, String& password) {
     ssid = doc["ssid"].as<String>();
     password = doc["password"].as<String>();
     
-    logger.logf(LOG_INFO, "Loaded WiFi credentials for network: %s", ssid.c_str());
+    logger.logf_P(LOG_INFO, PSTR("Loaded WiFi credentials for network: %s"), ssid.c_str());
     return true;
 }
 
@@ -74,10 +74,10 @@ bool WifiCredentialStorage::deleteCredentials() {
     }
     
     if (LittleFS.remove(CREDENTIALS_FILE)) {
-        logger.log(LOG_INFO, "WiFi credentials deleted");
+        logger.logf_P(LOG_INFO, PSTR("WiFi credentials deleted"));
         return true;
     } else {
-        logger.log(LOG_ERR, "Failed to delete WiFi credentials");
+        logger.logf_P(LOG_ERR, PSTR("Failed to delete WiFi credentials"));
         return false;
     }
 }

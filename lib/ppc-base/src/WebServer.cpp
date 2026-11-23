@@ -25,6 +25,14 @@ const char *myHostname = "ppc.captiveportal";
 DNSServer dnsServer;
 AsyncWebServer server(80);
 
+static bool localRequestSeen = false;
+static uint32_t lastLocalRequestMs = 0;
+
+bool localWebInUse() {
+    if (WiFi.softAPgetStationNum() > 0) return true;
+    return localRequestSeen && millis() - lastLocalRequestMs < 120000UL;
+}
+
 boolean isIp(String str) {
     for (size_t i = 0; i < str.length(); i++) {
         int c = str.charAt(i);
@@ -42,7 +50,7 @@ class CaptiveRequestHandler : public AsyncWebHandler {
     }
 
     void handleRequest(AsyncWebServerRequest* request) {
-        logger.logf(LOG_INFO, "CaptiveRequestHandler: %s", request->url().c_str());
+        logger.logf_P(LOG_INFO, PSTR("CaptiveRequestHandler: %s"), request->url().c_str());
         AsyncWebServerResponse *response = request->beginResponse(302, "text/plain", "");
         response->addHeader("Location", String("http://") + myHostname + ".local/");
         request->send(response);
@@ -71,12 +79,23 @@ void startServer(PpcConnection *ppcConnection) {
     DefaultHeaders::Instance().addHeader("Access-Control-Allow-Methods", "GET, POST, PUT");
     DefaultHeaders::Instance().addHeader("Access-Control-Allow-Headers", "Content-Type");
 
+    // Cada pedido marca que la página está en uso (ver localWebInUse)
+    server.addMiddleware([](AsyncWebServerRequest* request, ArMiddlewareNext next) {
+        lastLocalRequestMs = millis();
+        localRequestSeen = true;
+        next();
+    });
+
     dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
     dnsServer.start(53, "*", apIP);
     server.addHandler(new CaptiveRequestHandler()).setFilter(ON_AP_FILTER);
 
     // Serve all static assets from LittleFS /assets/ folder
-    server.serveStatic("/assets/", LittleFS, "/assets/");
+    // Sin "..": LittleFS los resuelve, y desde /assets/ se llegaba a los archivos
+    // con la clave del Wi-Fi y las credenciales de la placa
+    server.serveStatic("/assets/", LittleFS, "/assets/").setFilter([](AsyncWebServerRequest* request) {
+        return request->url().indexOf("..") < 0;
+    });
 
     // Base SPA routes (all serve index.html for client-side routing)
     server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {

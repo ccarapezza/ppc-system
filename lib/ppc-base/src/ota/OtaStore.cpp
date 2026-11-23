@@ -4,7 +4,6 @@
 
 namespace ota {
 
-static const char* const CONFIG_FILE = "/ota.json";
 static const char* const STATE_FILE = "/ota_state.json";
 static const uint32_t RTC_OFFSET = 64;  // los primeros 32 bloques los usa el cargador
 static const uint32_t RTC_MAGIC = 0x0A7AB007;
@@ -29,21 +28,6 @@ static bool readJson(const char* path, JsonDocument& doc) {
     bool ok = deserializeJson(doc, f) == DeserializationError::Ok;
     f.close();
     return ok;
-}
-
-bool OtaStore::loadConfig(OtaConfig& out) {
-    JsonDocument doc;
-    if (!readJson(CONFIG_FILE, doc)) return false;
-    out.url = doc["url"] | "";
-    out.token = doc["token"] | "";
-    return out.valid();
-}
-
-bool OtaStore::saveConfig(const OtaConfig& config) {
-    JsonDocument doc;
-    doc["url"] = config.url;
-    doc["token"] = config.token;
-    return writeAtomically(CONFIG_FILE, doc);
 }
 
 bool OtaStore::loadState(OtaState& out) {

@@ -16,7 +16,7 @@ bool Pcf8574Bus::begin(uint8_t sdaPin, uint8_t sclPin) {
     _present = (Wire.endTransmission() == 0);
 
     if (!_present) {
-        logger.logf(LOG_ERR, "PCF8574 not found at 0x%02X (SDA=%d SCL=%d)", _address, sdaPin, sclPin);
+        logger.logf_P(LOG_ERR, PSTR("PCF8574 not found at 0x%02X (SDA=%d SCL=%d)"), _address, sdaPin, sclPin);
         return false;
     }
 
@@ -27,7 +27,7 @@ bool Pcf8574Bus::begin(uint8_t sdaPin, uint8_t sclPin) {
     } else {
         _shadow = 0xFF;
     }
-    logger.logf(LOG_INFO, "PCF8574 found at 0x%02X (SDA=%d SCL=%d), port state 0x%02X",
+    logger.logf_P(LOG_INFO, PSTR("PCF8574 found at 0x%02X (SDA=%d SCL=%d), port state 0x%02X"),
                 _address, sdaPin, sclPin, _shadow);
     return true;
 }
@@ -38,7 +38,7 @@ bool Pcf8574Bus::writeShadow() {
     uint8_t result = Wire.endTransmission();
     if (result != 0) {
         _present = false;
-        logger.logf(LOG_ERR, "PCF8574 write failed at 0x%02X (I2C error %d)", _address, result);
+        logger.logf_P(LOG_ERR, PSTR("PCF8574 write failed at 0x%02X (I2C error %d)"), _address, result);
         return false;
     }
     return true;
@@ -62,19 +62,19 @@ Pcf8574Output::Pcf8574Output(Pcf8574Bus& bus, uint8_t bit, bool invertLogic)
 
 void Pcf8574Output::begin(bool initialState) {
     setState(initialState);
-    logger.logf(LOG_INFO, "PCF8574 output P%d initialized (%s)", _bit, initialState ? "ON" : "OFF");
+    logger.logf_P(LOG_INFO, PSTR("PCF8574 output P%d initialized (%s)"), _bit, initialState ? "ON" : "OFF");
 }
 
 void Pcf8574Output::turnOn() {
     _state = true;
     _bus.writePin(_bit, _invertLogic ? false : true);
-    logger.logf(LOG_INFO, "PCF8574 output P%d turned ON", _bit);
+    logger.logf_P(LOG_INFO, PSTR("PCF8574 output P%d turned ON"), _bit);
 }
 
 void Pcf8574Output::turnOff() {
     _state = false;
     _bus.writePin(_bit, _invertLogic ? true : false);
-    logger.logf(LOG_INFO, "PCF8574 output P%d turned OFF", _bit);
+    logger.logf_P(LOG_INFO, PSTR("PCF8574 output P%d turned OFF"), _bit);
 }
 
 uint8_t Pcf8574Output::getPin() const {

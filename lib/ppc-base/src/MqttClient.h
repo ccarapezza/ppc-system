@@ -2,8 +2,9 @@
 #define MQTT_CLIENT_H
 
 #include <PubSubClient.h>
-#include <WiFiClient.h>
+#include <WiFiClientSecure.h>
 #include <functional>
+#include <memory>
 #include <Arduino.h>
 #include "PpcConnection.h"
 
@@ -15,7 +16,16 @@ enum class MqttState {
 
 class MqttClient {
 public:
-    void begin(const char* host, uint16_t port, PpcConnection* ppcConnection);
+    void begin(PpcConnection* ppcConnection);
+    // Servidor y clave de esta placa. Siempre por TLS; el usuario es su MAC.
+    void configure(const String& host, uint16_t port, const String& key);
+    bool isConfigured() const { return mqttPort != 0; }
+    // Corta y libera la memoria del TLS / la retoma. Cada motivo se pausa y se
+    // retoma por separado: vuelve a conectarse cuando no queda ninguno.
+    enum PauseReason : uint8_t { PAUSE_OTA = 1, PAUSE_LOCAL_WEB = 2 };
+    void suspend(PauseReason reason);
+    void resume(PauseReason reason);
+    bool isPaused() const { return pauseReasons != 0; }
     void loop();
     void setDeviceInfo(const String& id, const String& name);
     // Set the device type reported in presence messages (e.g. "timer", "thermo")
@@ -42,7 +52,8 @@ private:
     String deviceName;
     String deviceType = "base";  // Default type; set by device firmware
 
-    WiFiClient wifiClient;
+    std::unique_ptr<BearSSL::WiFiClientSecure> tlsClient;
+    WiFiClient idleClient;  // lo que usa PubSubClient mientras no hay TLS
     PubSubClient mqttClient;
     PpcConnection* ppcConnection;
 
@@ -54,14 +65,17 @@ private:
 
     std::function<void()> deviceInfoCallback = nullptr;
 
-    const char* mqttHost;
-    uint16_t mqttPort;
+    String mqttHost;
+    uint16_t mqttPort = 0;  // 0 = sin configurar
+    String mqttKey;
+    uint8_t pauseReasons = 0;
 
     MqttState state = MqttState::DISCONNECTED;
     unsigned long lastConnectionAttempt = 0;
     const unsigned long connectionRetryInterval = 35000;
 
     void attemptConnect();
+    void dropTls();
     void resubscribeTopics();
     void publishDevicePresence();
     void publishDeviceOfflineStatus();

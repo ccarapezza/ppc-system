@@ -49,7 +49,7 @@ Clock &Clock::getInstance()
 
 void Clock::start()
 {
-    logger.logf(LOG_INFO, "Starting clock...");
+    logger.logf_P(LOG_INFO, PSTR("Starting clock..."));
 
     tWire.beginTransmission(RTC_I2C_ADDR);
     _rtcPresent = (tWire.endTransmission() == 0);
@@ -59,19 +59,19 @@ void Clock::start()
         Rtc.SetIsRunning(true);
         if (Rtc.IsDateTimeValid()) {
             syncSoftClock(Rtc.GetDateTime().Unix32Time());
-            logger.logf(LOG_INFO, "RTC found at 0x%02X, time restored from chip", RTC_I2C_ADDR);
+            logger.logf_P(LOG_INFO, PSTR("RTC found at 0x%02X, time restored from chip"), RTC_I2C_ADDR);
         } else {
             // Comportamiento historico: chip presente pero sin hora -> compile time
             RtcDateTime compiled = RtcDateTime(__DATE__, __TIME__);
             Rtc.SetDateTime(compiled);
             syncSoftClock(compiled.Unix32Time());
-            logger.logf(LOG_ERR, "RTC found at 0x%02X but time invalid, reset to compile time", RTC_I2C_ADDR);
+            logger.logf_P(LOG_ERR, PSTR("RTC found at 0x%02X but time invalid, reset to compile time"), RTC_I2C_ADDR);
         }
     } else {
-        logger.logf(LOG_INFO, "No RTC detected at 0x%02X, using software clock (NTP/manual)", RTC_I2C_ADDR);
+        logger.logf_P(LOG_INFO, PSTR("No RTC detected at 0x%02X, using software clock (NTP/manual)"), RTC_I2C_ADDR);
     }
 
-    logger.logf(LOG_INFO, "Clock started!");
+    logger.logf_P(LOG_INFO, PSTR("Clock started!"));
 }
 
 void Clock::run(PpcConnection *ppcConn)
@@ -160,7 +160,7 @@ void Clock::setManualTime(uint16_t year, uint8_t month, uint8_t day,
     if (_rtcPresent) {
         Rtc.SetDateTime(dt);
     }
-    logger.logf(LOG_INFO, "Manual time set: %02u/%02u/%04u %02u:%02u:%02u",
+    logger.logf_P(LOG_INFO, PSTR("Manual time set: %02u/%02u/%04u %02u:%02u:%02u"),
                 month, day, year, hour, minute, second);
 }
 
@@ -178,7 +178,7 @@ void Clock::withInternet()
         }
         _ntpSynced = true;
         _lastNtpSyncEpoch = epoch;
-        logger.logf(LOG_INFO, "NTP sync OK, epoch: %lu", (unsigned long)epoch);
+        logger.logf_P(LOG_INFO, PSTR("NTP sync OK, epoch: %lu"), (unsigned long)epoch);
     }
 }
 

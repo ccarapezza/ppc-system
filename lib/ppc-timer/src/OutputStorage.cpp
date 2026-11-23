@@ -8,7 +8,7 @@ const size_t OutputStorage::MAX_JSON_SIZE = 512;
 
 bool OutputStorage::saveStates(const std::vector<bool>& states) {
     if (!LittleFS.begin()) {
-        logger.log(LOG_ERR, "Failed to initialize LittleFS for OutputStorage");
+        logger.logf_P(LOG_ERR, PSTR("Failed to initialize LittleFS for OutputStorage"));
         return false;
     }
 
@@ -20,7 +20,7 @@ bool OutputStorage::saveStates(const std::vector<bool>& states) {
 
     File file = LittleFS.open(OUTPUTS_FILE, "w");
     if (!file) {
-        logger.log(LOG_ERR, "Failed to open outputs file for writing");
+        logger.logf_P(LOG_ERR, PSTR("Failed to open outputs file for writing"));
         return false;
     }
 
@@ -31,7 +31,7 @@ bool OutputStorage::saveStates(const std::vector<bool>& states) {
 
 bool OutputStorage::loadStates(std::vector<bool>& states) {
     if (!LittleFS.begin()) {
-        logger.log(LOG_ERR, "Failed to initialize LittleFS for OutputStorage");
+        logger.logf_P(LOG_ERR, PSTR("Failed to initialize LittleFS for OutputStorage"));
         return false;
     }
 
@@ -41,7 +41,7 @@ bool OutputStorage::loadStates(std::vector<bool>& states) {
 
     File file = LittleFS.open(OUTPUTS_FILE, "r");
     if (!file) {
-        logger.log(LOG_ERR, "Failed to open outputs file for reading");
+        logger.logf_P(LOG_ERR, PSTR("Failed to open outputs file for reading"));
         return false;
     }
 
@@ -50,7 +50,7 @@ bool OutputStorage::loadStates(std::vector<bool>& states) {
     file.close();
 
     if (error) {
-        logger.logf(LOG_ERR, "Failed to parse outputs file: %s", error.c_str());
+        logger.logf_P(LOG_ERR, PSTR("Failed to parse outputs file: %s"), error.c_str());
         return false;
     }
 

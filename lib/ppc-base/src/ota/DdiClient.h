@@ -29,7 +29,6 @@ public:
 private:
     bool begin(const String& path);
 
-    BearSSL::X509List _ca;
     BearSSL::WiFiClientSecure _client;
     HTTPClient _http;
     String _controllerId;

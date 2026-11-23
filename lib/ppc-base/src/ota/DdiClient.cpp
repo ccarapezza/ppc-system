@@ -1,13 +1,11 @@
 #include "DdiClient.h"
-#include "ota_trust.h"
+#include "../TlsTrust.h"
 #include <memory>
-#include <time.h>
 
 namespace ota {
 
 DdiClient::DdiClient(const OtaConfig& config, const String& controllerId)
-    : _ca(OTA_CA_PEM)
-    , _controllerId(controllerId)
+    : _controllerId(controllerId)
     , _token(config.token)
 {
     String rest = config.url.substring(8);  // sin "https://"
@@ -17,8 +15,8 @@ DdiClient::DdiClient(const OtaConfig& config, const String& controllerId)
     _host = colon >= 0 ? rest.substring(0, colon) : rest;
     if (colon >= 0) _port = (uint16_t)rest.substring(colon + 1).toInt();
 
-    _client.setTrustAnchors(&_ca);
-    _client.setX509Time(time(nullptr));
+    _client.setTrustAnchors(&tlsTrust::authority());
+    _client.setX509Time(tlsTrust::now());
     // Con fragmentos de 1 KB (MFLN) el TLS entra en la RAM. Los 16 KB por
     // defecto, no. El servidor tiene que aceptarlo (Cloudflare no lo hace).
     _client.setBufferSizes(1024, 512);

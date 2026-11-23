@@ -40,7 +40,7 @@ void PpcConnection::setJob(jobs_t job) {
 void PpcConnection::start() {
     // Start implementation, por ejemplo, inicializar comunicación serie
     wl_status_t status = WiFi.status();
-    logger.logf(LOG_INFO, "Initial status: %d", status);
+    logger.logf_P(LOG_INFO, PSTR("Initial status: %d"), status);
     WiFi.mode(WIFI_AP_STA);
 }
 
@@ -53,14 +53,14 @@ void PpcConnection::run() {
 }
 
 void PpcConnection::disconnectNetwork() {
-    logger.logf(LOG_INFO, "Enqueueing disconnect job");
+    logger.logf_P(LOG_INFO, PSTR("Enqueueing disconnect job"));
     setJob(DISCONNECT);
 }
 
 void PpcConnection::connectToNetwork(const char* ssid, const char* password/*, void(*func)()*/)
 {
     // Nunca loguear la clave: sale por serie y por syslog en la red
-    logger.logf(LOG_INFO, "Connecting to %s", ssid);
+    logger.logf_P(LOG_INFO, PSTR("Connecting to %s"), ssid);
     _ssid = ssid;
     _pass = password;
     //_jobcallback = func;
@@ -68,23 +68,23 @@ void PpcConnection::connectToNetwork(const char* ssid, const char* password/*, v
 }
 
 void PpcConnection::connect() {
-    logger.logf(LOG_INFO, "Connecting to %s", _ssid.c_str());
+    logger.logf_P(LOG_INFO, PSTR("Connecting to %s"), _ssid.c_str());
     WiFi.begin(_ssid.c_str(), _pass.c_str());
 }
 
 void PpcConnection::disconnect() {
-    logger.logf(LOG_INFO, "Disconnecting from %s", _ssid.c_str());
+    logger.logf_P(LOG_INFO, PSTR("Disconnecting from %s"), _ssid.c_str());
     bool disconnected = WiFi.disconnect(false);
     if (disconnected) {
-        logger.logf(LOG_INFO, "Disconnected from %s", _ssid.c_str());
+        logger.logf_P(LOG_INFO, PSTR("Disconnected from %s"), _ssid.c_str());
     }
     else {
-        logger.logf(LOG_ERR, "Error disconnecting from %s", _ssid.c_str());
+        logger.logf_P(LOG_ERR, PSTR("Error disconnecting from %s"), _ssid.c_str());
     }
 }
 
 void PpcConnection::startAP() {
-    logger.logf(LOG_INFO, "Starting AP %s", _apName);
+    logger.logf_P(LOG_INFO, PSTR("Starting AP %s"), _apName);
     static int channel = (MIN_WIFI_CHANNEL % MAX_WIFI_CHANNEL) + 1;
     WiFi.softAPConfig(apIP, apIP, netMsk);
     WiFi.softAP(_apName, _apPassword, channel);
@@ -98,25 +98,25 @@ ApInfo PpcConnection::getApInfo() {
 }
 
 std::vector<NetworkInfo> PpcConnection::getNetworks(bool showHidden) {
-    logger.logf(LOG_INFO, "Scanning networks");
+    logger.logf_P(LOG_INFO, PSTR("Scanning networks"));
     int n = WiFi.scanNetworks(false, showHidden);
     std::vector<NetworkInfo> networks(n);
 
     for (int i = 0; i < n; i++) {
         WiFi.getNetworkInfo(i, networks[i].ssid, networks[i].encryptionType, networks[i].RSSI, networks[i].BSSID, networks[i].channel, networks[i].isHidden);
-        logger.logf(LOG_INFO, "%d: %s, Ch:%d (%ddBm) %s %s", i + 1, networks[i].ssid.c_str(), networks[i].channel, networks[i].RSSI, networks[i].encryptionType == ENC_TYPE_NONE ? "open" : "", networks[i].isHidden ? "hidden" : "");
+        logger.logf_P(LOG_INFO, PSTR("%d: %s, Ch:%d (%ddBm) %s %s"), i + 1, networks[i].ssid.c_str(), networks[i].channel, networks[i].RSSI, networks[i].encryptionType == ENC_TYPE_NONE ? "open" : "", networks[i].isHidden ? "hidden" : "");
     }
 
     return networks;
 }
 
 void PpcConnection::connectToNetworkSync(const char* ssid, const char* password) {
-    logger.logf(LOG_INFO, "Connecting to %s", ssid);
+    logger.logf_P(LOG_INFO, PSTR("Connecting to %s"), ssid);
     WiFi.begin(ssid, password);
     while (WiFi.status() != WL_CONNECTED) {
         delay(500);
-        logger.logf(LOG_INFO, ".");
+        logger.logf_P(LOG_INFO, PSTR("."));
     }
-    logger.logf(LOG_INFO, "Connected to %s , IP: %s\n", ssid, WiFi.localIP().toString().c_str());
+    logger.logf_P(LOG_INFO, PSTR("Connected to %s , IP: %s\n"), ssid, WiFi.localIP().toString().c_str());
 
 }

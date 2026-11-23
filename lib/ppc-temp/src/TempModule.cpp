@@ -20,14 +20,14 @@ TempModule::TempModule(uint8_t sensorPin, MqttClient& mqtt, Log& log,
 
 void TempModule::setup() {
     _sensor.begin();
-    _log.logf(LOG_INFO, "[TEMP] DS18B20 sensor initialized on GPIO%d", _sensor.getPin());
+    _log.logf_P(LOG_INFO, PSTR("[TEMP] DS18B20 sensor initialized on GPIO%d"), _sensor.getPin());
 
     delay(1000); // DS18B20 needs time after init
     if (_sensor.read() && _sensor.isValid()) {
-        _log.logf(LOG_INFO, "[TEMP] Initial read OK: %.1f C", _sensor.getTemperature());
+        _log.logf_P(LOG_INFO, PSTR("[TEMP] Initial read OK: %.1f C"), _sensor.getTemperature());
         _lastSensorOk = true;
     } else {
-        _log.log(LOG_ERR, "[TEMP] Initial read FAILED - check wiring (DATA->Dx, VCC->3.3V, GND)");
+        _log.logf_P(LOG_ERR, PSTR("[TEMP] Initial read FAILED - check wiring (DATA->Dx, VCC->3.3V, GND)"));
         _lastSensorOk = false;
     }
 }
@@ -39,19 +39,19 @@ void TempModule::loop() {
     unsigned long now = millis();
 
     if (!_pinLogged) {
-        _log.logf(LOG_INFO, "[TEMP] Using DS18B20 on GPIO%d", _sensor.getPin());
+        _log.logf_P(LOG_INFO, PSTR("[TEMP] Using DS18B20 on GPIO%d"), _sensor.getPin());
         _pinLogged = true;
     }
 
     if (ok && !_lastSensorOk) {
-        _log.logf(LOG_INFO, "[TEMP] Sensor recovered: %.1f C", _service.temperature());
+        _log.logf_P(LOG_INFO, PSTR("[TEMP] Sensor recovered: %.1f C"), _service.temperature());
         _lastLogTime = now;
     } else if (ok && (now - _lastLogTime >= SENSOR_LOG_INTERVAL)) {
-        _log.logf(LOG_INFO, "[TEMP][GPIO%d] %.1f C",
+        _log.logf_P(LOG_INFO, PSTR("[TEMP][GPIO%d] %.1f C"),
                   _sensor.getPin(), _service.temperature());
         _lastLogTime = now;
     } else if (!ok && (_lastSensorOk || (now - _lastLogTime >= SENSOR_LOG_INTERVAL))) {
-        _log.logf(LOG_ERR, "[TEMP] Sensor read failed (GPIO%d) - check wiring or sensor",
+        _log.logf_P(LOG_ERR, PSTR("[TEMP] Sensor read failed (GPIO%d) - check wiring or sensor"),
                   _sensor.getPin());
         _lastLogTime = now;
     }

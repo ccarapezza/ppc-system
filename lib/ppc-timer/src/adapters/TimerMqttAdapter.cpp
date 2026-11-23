@@ -62,5 +62,5 @@ void TimerMqttAdapter::publishDeviceInfo() {
     String payload;
     serializeJson(doc, payload);
     _mqtt.publish(("devices/" + _deviceId + "/info").c_str(), payload.c_str());
-    _log.logf(LOG_INFO, "Published timer device info to devices/%s/info", _deviceId.c_str());
+    _log.logf_P(LOG_INFO, PSTR("Published timer device info to devices/%s/info"), _deviceId.c_str());
 }

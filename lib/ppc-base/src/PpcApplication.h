@@ -7,6 +7,7 @@ class PpcConnection;
 class Log;
 class MqttClient;
 class Module;
+struct Provisioning;
 
 class PpcApplication {
 public:
@@ -31,6 +32,8 @@ public:
     const String& deviceId() const { return _deviceId; }
 
 private:
+    void applyConfig(const Provisioning& config);
+    void pauseCloudForLocalWeb();
     void publishPeriodically();
     void publishDiagnostics();
 

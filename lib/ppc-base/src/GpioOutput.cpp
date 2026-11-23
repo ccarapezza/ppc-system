@@ -11,19 +11,19 @@ GpioOutput::GpioOutput(uint8_t pin, bool invertLogic)
 void GpioOutput::begin(bool initialState) {
     pinMode(_pin, OUTPUT);
     setState(initialState);
-    logger.logf(LOG_INFO, "GPIO output on pin %d initialized", _pin);
+    logger.logf_P(LOG_INFO, PSTR("GPIO output on pin %d initialized"), _pin);
 }
 
 void GpioOutput::turnOn() {
     _state = true;
     digitalWrite(_pin, _invertLogic ? LOW : HIGH);
-    logger.logf(LOG_INFO, "GPIO output on pin %d turned ON", _pin);
+    logger.logf_P(LOG_INFO, PSTR("GPIO output on pin %d turned ON"), _pin);
 }
 
 void GpioOutput::turnOff() {
     _state = false;
     digitalWrite(_pin, _invertLogic ? HIGH : LOW);
-    logger.logf(LOG_INFO, "GPIO output on pin %d turned OFF", _pin);
+    logger.logf_P(LOG_INFO, PSTR("GPIO output on pin %d turned OFF"), _pin);
 }
 
 uint8_t GpioOutput::getPin() const {

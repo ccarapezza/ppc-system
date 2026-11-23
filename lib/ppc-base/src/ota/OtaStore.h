@@ -5,8 +5,7 @@
 
 namespace ota {
 
-// Servidor y credencial de ESTA placa. Se graban por USB al fabricarla
-// (infra/hawkbit/ota.py enroll --port).
+// Servidor y credencial OTA de esta placa (vienen de DeviceConfig)
 struct OtaConfig {
     String url;    // https://host:puerto
     String token;
@@ -33,8 +32,6 @@ struct OtaState {
 
 class OtaStore {
 public:
-    static bool loadConfig(OtaConfig& out);
-    static bool saveConfig(const OtaConfig& config);
     static bool loadState(OtaState& out);
     static bool saveState(const OtaState& state);
     static void clearState();

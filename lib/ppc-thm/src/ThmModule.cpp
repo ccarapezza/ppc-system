@@ -39,9 +39,9 @@ ThmModule::~ThmModule() {
 void ThmModule::setup() {
     _sensor.begin();
     if (_sensor.getPin() >= 0) {
-        _log.logf(LOG_INFO, "[THM] Sensor initialized on GPIO%d", _sensor.getPin());
+        _log.logf_P(LOG_INFO, PSTR("[THM] Sensor initialized on GPIO%d"), _sensor.getPin());
     } else {
-        _log.log(LOG_INFO, "[THM] Simulated sensor (no hardware)");
+        _log.logf_P(LOG_INFO, PSTR("[THM] Simulated sensor (no hardware)"));
     }
 
     // Initial read through the service, so the published values are real from
@@ -50,10 +50,10 @@ void ThmModule::setup() {
     _service.readNow();
     _lastSensorOk = _service.sensorOk();
     if (_lastSensorOk) {
-        _log.logf(LOG_INFO, "[THM] Initial read OK: %.1f C, %.1f %%, VPD %.2f kPa",
+        _log.logf_P(LOG_INFO, PSTR("[THM] Initial read OK: %.1f C, %.1f %%, VPD %.2f kPa"),
                   _service.temperature(), _service.humidity(), _service.vpd());
     } else {
-        _log.log(LOG_ERR, "[THM] Initial read FAILED - check wiring (DATA->D2, VCC->3.3V, GND)");
+        _log.logf_P(LOG_ERR, PSTR("[THM] Initial read FAILED - check wiring (DATA->D2, VCC->3.3V, GND)"));
     }
 }
 
@@ -66,25 +66,25 @@ void ThmModule::loop() {
     // Log pin info once (deferred to loop so WiFi/syslog is ready)
     if (!_pinLogged) {
         if (_sensor.getPin() >= 0) {
-            _log.logf(LOG_INFO, "[THM] Using DHT22 on GPIO%d", _sensor.getPin());
+            _log.logf_P(LOG_INFO, PSTR("[THM] Using DHT22 on GPIO%d"), _sensor.getPin());
         } else {
-            _log.log(LOG_INFO, "[THM] Using simulated sensor");
+            _log.logf_P(LOG_INFO, PSTR("[THM] Using simulated sensor"));
         }
         _pinLogged = true;
     }
 
     // Log on state transitions or periodically
     if (ok && !_lastSensorOk) {
-        _log.logf(LOG_INFO, "[THM] Sensor recovered: %.1f C, %.1f %%, VPD %.2f kPa",
+        _log.logf_P(LOG_INFO, PSTR("[THM] Sensor recovered: %.1f C, %.1f %%, VPD %.2f kPa"),
                   _service.temperature(), _service.humidity(), _service.vpd());
         _lastLogTime = now;
     } else if (ok && (now - _lastLogTime >= SENSOR_LOG_INTERVAL)) {
-        _log.logf(LOG_INFO, "[THM] %.1f C, %.1f %%, VPD %.2f kPa (%s)",
+        _log.logf_P(LOG_INFO, PSTR("[THM] %.1f C, %.1f %%, VPD %.2f kPa (%s)"),
                   _service.temperature(), _service.humidity(), _service.vpd(),
                   VpdCalculator::stageName(_service.vpdStage()));
         _lastLogTime = now;
     } else if (!ok && (_lastSensorOk || (now - _lastLogTime >= SENSOR_LOG_INTERVAL))) {
-        _log.logf(LOG_ERR, "[THM] Sensor read failed (pin GPIO%d) - check wiring or sensor",
+        _log.logf_P(LOG_ERR, PSTR("[THM] Sensor read failed (pin GPIO%d) - check wiring or sensor"),
                   _sensor.getPin());
         _lastLogTime = now;
     }

@@ -4,10 +4,11 @@
 #include <LittleFS.h>
 #include <Updater.h>
 #include <user_interface.h>
-#include <time.h>
 #include <memory>
 #include "../Log.h"
 #include "../MqttClient.h"
+#include "../TlsTrust.h"
+#include "../WebServer.h"
 #include "DdiClient.h"
 #include "FirmwareInfo.h"
 #include "FlashBackup.h"
@@ -20,10 +21,17 @@ static const uint32_t FIRST_POLL_MS = 45UL * 1000;
 static const uint32_t MIN_POLL_MS = 30UL * 1000;
 static const uint32_t MAX_POLL_MS = 24UL * 3600 * 1000;
 static const uint8_t MAX_DOWNLOAD_FAILURES = 5;
-// El TLS ocupa unos 14 KB: no empezar si alguien ya está usando la memoria
-// (por ejemplo, con la página web de la placa abierta)
-static const uint32_t MIN_HEAP_POLL = 20000;
-static const uint32_t MIN_HEAP_DOWNLOAD = 22000;
+// Otra conexión TLS, además de la de MQTT: no empezar si alguien ya está usando
+// la memoria (por ejemplo, con la página web de la placa abierta)
+static const uint32_t MIN_HEAP_POLL = 14000;
+static const uint32_t MIN_HEAP_DOWNLOAD = 20000;  // con MQTT en pausa
+
+// Pausa MQTT para liberar su memoria, y lo retoma al salir
+struct MqttPause {
+    explicit MqttPause(MqttClient* mqtt) : _mqtt(mqtt) { _mqtt->suspend(MqttClient::PAUSE_OTA); }
+    ~MqttPause() { _mqtt->resume(MqttClient::PAUSE_OTA); }
+    MqttClient* _mqtt;
+};
 
 // ── Arranque y vuelta atrás ─────────────────────────────────────────────────
 
@@ -63,7 +71,6 @@ void OtaService::begin(const String& deviceId, MqttClient* mqtt, Log* log, std::
     _mqtt = mqtt;
     _log = log;
     _tick = tick;
-    _configured = OtaStore::loadConfig(_config);
     OtaStore::loadState(_state);
     const FirmwareId& fw = runningFirmware();
     _log->logf_P(LOG_INFO, PSTR("[OTA] Firmware %s %s, %s"), fw.env, fw.version,
@@ -72,6 +79,13 @@ void OtaService::begin(const String& deviceId, MqttClient* mqtt, Log* log, std::
         _log->logf_P(LOG_INFO, PSTR("[OTA] %s en observacion (antes: %s)"), _state.to.c_str(), _state.from.c_str());
     }
     _nextPoll = millis() + FIRST_POLL_MS;
+}
+
+void OtaService::configure(const String& url, const String& token) {
+    _config.url = url;
+    _config.token = token;
+    _configured = _config.valid();
+    _nextPoll = millis() + (_log ? 0 : FIRST_POLL_MS);  // al grabarla en caliente, consultar ya
 }
 
 void OtaService::superviseHealth() {
@@ -97,53 +111,18 @@ void OtaService::superviseHealth() {
     }
 }
 
-// ── Credencial por USB ──────────────────────────────────────────────────────
-
-void OtaService::readProvisioning() {
-    while (Serial.available()) {
-        char c = (char)Serial.read();
-        if (c != '\n') {
-            if (_line.length() < 256) _line += c;
-            continue;
-        }
-        _line.trim();
-        if (_line.startsWith("ppc-provision ")) {
-            JsonDocument doc;
-            OtaConfig config;
-            if (deserializeJson(doc, _line.substring(14)) == DeserializationError::Ok) {
-                config.url = doc["url"] | "";
-                config.token = doc["token"] | "";
-            }
-            if (config.valid() && OtaStore::saveConfig(config)) {
-                _config = config;
-                _configured = true;
-                _nextPoll = millis();
-                Serial.println(F("ppc-provision ok"));
-            } else {
-                Serial.println(F("ppc-provision error"));
-            }
-        }
-        _line = "";
-    }
-}
-
 // ── Consulta periódica ──────────────────────────────────────────────────────
 
 bool OtaService::readyToPoll() {
     if (!_configured || _state.status == OtaStatus::Pending) return false;
+    // Con alguien usando la página de la placa, la memoria es suya
+    if (localWebInUse()) return false;
     if (WiFi.status() != WL_CONNECTED) return false;
-    if (!_clockStarted) {
-        // Para validar el certificado hace falta la hora (UTC), con o sin la
-        // hora local que maneja Clock
-        configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
-        _clockStarted = true;
-    }
-    if (time(nullptr) < 1700000000) return false;
+    tlsTrust::startClock();
     return (int32_t)(millis() - _nextPoll) >= 0;
 }
 
 void OtaService::loop() {
-    readProvisioning();
     superviseHealth();
     if (readyToPoll()) {
         _nextPoll = millis() + _pollEvery;
@@ -262,6 +241,9 @@ void OtaService::install(const String& deploymentPath) {
         }
         feedback(*client, dep.action.c_str(), "download", "none", "guardando copia y bajando");
     }
+
+    // Durante la descarga no hace falta MQTT y su memoria sí
+    MqttPause pause(_mqtt);
 
     // La copia se hace antes de bajar: después ya no hay vuelta atrás posible
     OtaState state;

@@ -8,7 +8,7 @@ const size_t AlarmStorage::MAX_JSON_SIZE = 2048;
 
 bool AlarmStorage::init() {
     if (!LittleFS.begin()) {
-        logger.log(LOG_ERR, "Failed to initialize LittleFS for AlarmStorage");
+        logger.logf_P(LOG_ERR, PSTR("Failed to initialize LittleFS for AlarmStorage"));
         return false;
     }
     return true;
@@ -43,19 +43,19 @@ bool AlarmStorage::saveAlarms(const std::vector<AlarmData>& alarms) {
     // Open file for writing
     File file = LittleFS.open(ALARMS_FILE, "w");
     if (!file) {
-        logger.log(LOG_ERR, "Failed to open alarms file for writing");
+        logger.logf_P(LOG_ERR, PSTR("Failed to open alarms file for writing"));
         return false;
     }
 
     // Serialize JSON to file
     if (serializeJson(doc, file) == 0) {
-        logger.log(LOG_ERR, "Failed to write alarms to file");
+        logger.logf_P(LOG_ERR, PSTR("Failed to write alarms to file"));
         file.close();
         return false;
     }
 
     file.close();
-    logger.logf(LOG_INFO, "Saved %d alarms to storage", alarms.size());
+    logger.logf_P(LOG_INFO, PSTR("Saved %d alarms to storage"), alarms.size());
     return true;
 }
 
@@ -67,7 +67,7 @@ bool AlarmStorage::loadAlarms(std::vector<AlarmData>& alarms) {
     // Open file for reading
     File file = LittleFS.open(ALARMS_FILE, "r");
     if (!file) {
-        logger.log(LOG_ERR, "Failed to open alarms file for reading");
+        logger.logf_P(LOG_ERR, PSTR("Failed to open alarms file for reading"));
         return false;
     }
 
@@ -77,7 +77,7 @@ bool AlarmStorage::loadAlarms(std::vector<AlarmData>& alarms) {
     file.close();
 
     if (error) {
-        logger.logf(LOG_ERR, "Failed to parse alarms file: %s", error.c_str());
+        logger.logf_P(LOG_ERR, PSTR("Failed to parse alarms file: %s"), error.c_str());
         return false;
     }
 
@@ -110,7 +110,7 @@ bool AlarmStorage::loadAlarms(std::vector<AlarmData>& alarms) {
         alarms.push_back(alarm);
     }
 
-    logger.logf(LOG_INFO, "Loaded %d alarms from storage", alarms.size());
+    logger.logf_P(LOG_INFO, PSTR("Loaded %d alarms from storage"), alarms.size());
     return true;
 }
 
@@ -120,10 +120,10 @@ bool AlarmStorage::deleteAlarms() {
     }
 
     if (LittleFS.remove(ALARMS_FILE)) {
-        logger.log(LOG_INFO, "Alarms deleted from storage");
+        logger.logf_P(LOG_INFO, PSTR("Alarms deleted from storage"));
         return true;
     } else {
-        logger.log(LOG_ERR, "Failed to delete alarms from storage");
+        logger.logf_P(LOG_ERR, PSTR("Failed to delete alarms from storage"));
         return false;
     }
 }

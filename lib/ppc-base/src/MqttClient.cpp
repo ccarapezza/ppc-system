@@ -1,16 +1,49 @@
 #include "MqttClient.h"
 #include "Log.h"
 #include "ArduinoJson.h"
+#include "TlsTrust.h"
 
 extern Log logger;
 
-void MqttClient::begin(const char* host, uint16_t port, PpcConnection* ppcConnection) {
+void MqttClient::configure(const String& host, uint16_t port, const String& key) {
+    if (mqttClient.connected()) mqttClient.disconnect();
+    dropTls();
     mqttHost = host;
     mqttPort = port;
+    mqttKey = key;
+    mqttClient.setServer(mqttHost.c_str(), mqttPort);
+    state = MqttState::DISCONNECTED;
+    lastConnectionAttempt = millis() - connectionRetryInterval;  // probar ya
+}
+
+void MqttClient::suspend(PauseReason reason) {
+    if (pauseReasons == 0) {
+        // Se avisa: mientras está en pausa no recibe órdenes de la nube
+        if (mqttClient.connected()) {
+            publishDeviceOfflineStatus();
+            mqttClient.disconnect();
+        }
+        state = MqttState::DISCONNECTED;
+        dropTls();
+    }
+    pauseReasons |= reason;
+}
+
+// PubSubClient guarda un puntero al cliente: hay que darle otro antes de
+// liberar éste, o usaría memoria liberada
+void MqttClient::dropTls() {
+    mqttClient.setClient(idleClient);
+    tlsClient.reset();
+}
+
+void MqttClient::resume(PauseReason reason) {
+    pauseReasons &= ~reason;
+    if (pauseReasons == 0) lastConnectionAttempt = millis() - connectionRetryInterval;
+}
+
+void MqttClient::begin(PpcConnection* ppcConnection) {
     this->ppcConnection = ppcConnection;
 
-    mqttClient.setClient(wifiClient);
-    mqttClient.setServer(mqttHost, mqttPort);
     // El default de PubSubClient (256 bytes) no alcanza para el payload de
     // device info (8 salidas + alarmas): el publish fallaba en silencio
     mqttClient.setBufferSize(1024);
@@ -21,10 +54,11 @@ void MqttClient::begin(const char* host, uint16_t port, PpcConnection* ppcConnec
         if (messageCallback) messageCallback(String(topic), msg);
     });
 
-    logger.log(LOG_INFO, "MQTT client initialized");
+    logger.logf_P(LOG_INFO, PSTR("MQTT client initialized"));
 }
 
 void MqttClient::loop() {
+    if (!isConfigured() || pauseReasons) return;
     connection_state wifiState = ppcConnection->getCurrentState()->getType();
 
     if (wifiState == CONNECTED) {
@@ -33,7 +67,7 @@ void MqttClient::loop() {
             // breve, keepalive vencido). Sin esto el estado quedaba en
             // CONNECTED y no se reintentaba nunca.
             if (state == MqttState::CONNECTED) {
-                logger.logf(LOG_WARNING, "MQTT connection lost (rc=%d), reconnecting",
+                logger.logf_P(LOG_WARNING, PSTR("MQTT connection lost (rc=%d), reconnecting"),
                             mqttClient.state());
                 state = MqttState::DISCONNECTED;
             }
@@ -47,13 +81,13 @@ void MqttClient::loop() {
         } else {
             if (state != MqttState::CONNECTED) {
                 state = MqttState::CONNECTED;
-                logger.log(LOG_INFO, "MQTT client connected");
+                logger.logf_P(LOG_INFO, PSTR("MQTT client connected"));
             }
         }
     } else {
         if (state != MqttState::DISCONNECTED) {
             if (state == MqttState::CONNECTED) {
-                logger.logf(LOG_INFO, "MQTT connection lost: WiFi state changed to %d", wifiState);
+                logger.logf_P(LOG_INFO, PSTR("MQTT connection lost: WiFi state changed to %d"), wifiState);
                 publishDeviceOfflineStatus();
             }
             state = MqttState::DISCONNECTED;
@@ -83,12 +117,12 @@ void MqttClient::publish(const char* topic, const char* payload) {
     if (mqttClient.connected()) {
         bool success = mqttClient.publish(topic, payload);
         if (success) {
-            logger.logf(LOG_INFO, "Published to %s", topic);
+            logger.logf_P(LOG_INFO, PSTR("Published to %s"), topic);
         } else {
-            logger.logf(LOG_WARNING, "Failed to publish to %s", topic);
+            logger.logf_P(LOG_WARNING, PSTR("Failed to publish to %s"), topic);
         }
     } else {
-        logger.log(LOG_WARNING, "Cannot publish: MQTT not connected");
+        logger.logf_P(LOG_WARNING, PSTR("Cannot publish: MQTT not connected"));
     }
 }
 
@@ -102,8 +136,20 @@ void MqttClient::subscribe(const char* topic, std::function<void(String, String)
 
 void MqttClient::attemptConnect() {
     String clientId = "PPC-" + deviceId;
-    logger.logf(LOG_INFO, "Attempting MQTT connection as %s...", clientId.c_str());
-    logger.logf(LOG_INFO, "MQTT Host: %s, Port: %d", mqttHost, mqttPort);
+    logger.logf_P(LOG_INFO, PSTR("Attempting MQTT connection as %s..."), clientId.c_str());
+    logger.logf_P(LOG_INFO, PSTR("MQTT Host: %s, Port: %d (TLS)"), mqttHost.c_str(), mqttPort);
+
+    tlsTrust::startClock();
+    if (!tlsClient) {
+        tlsClient.reset(new (std::nothrow) BearSSL::WiFiClientSecure());
+        if (!tlsClient) { state = MqttState::DISCONNECTED; return; }
+        tlsClient->setTrustAnchors(&tlsTrust::authority());
+        // Fragmentos chicos (MFLN): con los 16 KB por defecto no entra en la RAM
+        tlsClient->setBufferSizes(1024, 512);
+        tlsClient->setTimeout(8000);
+        mqttClient.setClient(*tlsClient);
+    }
+    tlsClient->setX509Time(tlsTrust::now());
 
     String willTopic = "devices/" + deviceId + "/presence";
     String willPayload = "{\"device_id\":\"" + deviceId +
@@ -115,20 +161,18 @@ void MqttClient::attemptConnect() {
     if (!deviceId.isEmpty()) {
         connected = mqttClient.connect(
             clientId.c_str(),
-            nullptr,
-            nullptr,
+            deviceId.c_str(),
+            mqttKey.c_str(),
             willTopic.c_str(),
             0,
             true,  // retenido, como el "online": si no, quien se suscribe
                    // después de una caída recibe el "online" viejo
             willPayload.c_str()
         );
-    } else {
-        connected = mqttClient.connect(clientId.c_str());
     }
 
     if (connected) {
-        logger.log(LOG_INFO, "MQTT Connected successfully");
+        logger.logf_P(LOG_INFO, PSTR("MQTT Connected successfully"));
         state = MqttState::CONNECTED;
         resubscribeTopics();
         setupAckSubscription();
@@ -136,7 +180,11 @@ void MqttClient::attemptConnect() {
         generateAndPublishLinkCode();
     } else {
         int errorState = mqttClient.state();
-        logger.logf(LOG_ERR, "MQTT connection failed, rc=%d", errorState);
+        char tlsError[64] = "";
+        int tlsCode = tlsClient->getLastSSLError(tlsError, sizeof(tlsError));
+        logger.logf_P(LOG_ERR, PSTR("MQTT connection failed, rc=%d, tls=%d %s"), errorState, tlsCode, tlsError);
+        // 4/5: el servidor no acepta la credencial de esta placa
+        dropTls();  // no dejar ocupada la memoria del TLS entre intentos
         state = MqttState::DISCONNECTED;
     }
 }
@@ -155,7 +203,7 @@ void MqttClient::publishDevicePresence() {
                          "\",\"device_type\":\"" + deviceType +
                          "\",\"status\":\"online\"}";
         mqttClient.publish(topic.c_str(), payload.c_str(), true);
-        logger.logf(LOG_INFO, "Published presence to %s", topic.c_str());
+        logger.logf_P(LOG_INFO, PSTR("Published presence to %s"), topic.c_str());
     }
 }
 
@@ -190,7 +238,7 @@ void MqttClient::setupAckSubscription() {
 }
 
 void MqttClient::handleAckMessage(const String& message) {
-    logger.logf(LOG_INFO, "Received ACK: %s", message.c_str());
+    logger.logf_P(LOG_INFO, PSTR("Received ACK: %s"), message.c_str());
 
     bool success = false;
     String userId = "";
@@ -199,7 +247,7 @@ void MqttClient::handleAckMessage(const String& message) {
     DeserializationError jsonError = deserializeJson(doc, message);
 
     if (jsonError) {
-        logger.logf(LOG_ERR, "Failed to parse ACK: %s", jsonError.c_str());
+        logger.logf_P(LOG_ERR, PSTR("Failed to parse ACK: %s"), jsonError.c_str());
     } else {
         if (!doc["linked"].isNull()) {
             success = doc["linked"].as<bool>();
@@ -210,17 +258,17 @@ void MqttClient::handleAckMessage(const String& message) {
             success = doc["unlinked"].as<bool>();
         }
         if (!doc["error"].isNull()) {
-            logger.logf(LOG_WARNING, "ACK error: %s", doc["error"].as<String>().c_str());
+            logger.logf_P(LOG_WARNING, PSTR("ACK error: %s"), doc["error"].as<String>().c_str());
         }
     }
 
     linkedToUser = success && !userId.isEmpty();
     if (linkedToUser) {
         linkedUserId = userId;
-        logger.logf(LOG_INFO, "Device linked to user: %s", userId.c_str());
+        logger.logf_P(LOG_INFO, PSTR("Device linked to user: %s"), userId.c_str());
     } else if (success && userId.isEmpty()) {
         linkedUserId = "";
-        logger.logf(LOG_INFO, "Device unlinked successfully");
+        logger.logf_P(LOG_INFO, PSTR("Device unlinked successfully"));
     }
 }
 
@@ -286,6 +334,6 @@ void MqttClient::generateAndPublishLinkCode() {
         String payload = "{\"code\":\"" + currentLinkCode +
                          "\",\"previous\":\"" + previousLinkCode + "\"}";
         mqttClient.publish(topic.c_str(), payload.c_str(), true);
-        logger.logf(LOG_INFO, "Link code published: %s", currentLinkCode.c_str());
+        logger.logf_P(LOG_INFO, PSTR("Link code published: %s"), currentLinkCode.c_str());
     }
 }

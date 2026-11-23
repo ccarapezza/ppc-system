@@ -32,10 +32,10 @@ public:
 
     // tick: lo que no se puede dejar de atender mientras se baja (temporizador)
     void begin(const String& deviceId, MqttClient* mqtt, Log* log, std::function<void()> tick);
+    void configure(const String& url, const String& token);
     void loop();
 
 private:
-    void readProvisioning();
     void superviseHealth();
     bool readyToPoll();
     void poll();
@@ -58,10 +58,8 @@ private:
     uint32_t _pollEvery = 5UL * 60 * 1000;
     UpTimer _mqttUp;
     bool _wifiEver = false;
-    bool _clockStarted = false;
     bool _identitySent = false;
     uint8_t _failures = 0;
-    String _line;
 };
 
 }  // namespace ota
