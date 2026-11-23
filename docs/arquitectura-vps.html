@@ -183,7 +183,7 @@ footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 
 <header class="prose">
   <h1>PPC en un VPS: todos los contenedores</h1>
   <p class="meta">Arquitectura objetivo (opción B, firmware nativo con OpenRemote). Borrador del 14 nov 2026, basado en la PoC local de OpenRemote 1.34.0.</p>
-  <p class="lede">Un solo VPS con Docker Compose y Cloudflare adelante. Todo el tráfico web entra por un túnel, sin puertos HTTP abiertos. Lo único que llega directo al VPS es MQTT de las placas, cifrado y con un usuario por placa.</p>
+  <p class="lede">Un solo VPS con Docker Compose y Cloudflare adelante. Todo el tráfico web entra por un túnel, sin puertos HTTP abiertos. Lo único que llega directo al VPS es lo de las placas, MQTT y actualizaciones de firmware: cifrado y con una credencial por placa.</p>
 </header>
 
 <figure>
@@ -303,14 +303,15 @@ footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 
     <rect class="tile c-cf" x="346" y="223" width="38" height="38" rx="8"/><use href="#l-cloudflare" x="351" y="228" width="28" height="28"/>
     <text class="t" x="393" y="239">Edge</text>
     <text class="s" x="393" y="257">DNS · proxy · WAF</text>
-    <text class="m k-cf" x="447" y="300" text-anchor="middle">app.   iot.   ota.</text>
+    <text class="m k-cf" x="447" y="300" text-anchor="middle">app.   iot.</text>
     <text class="s" x="447" y="326" text-anchor="middle">certificado HTTPS</text>
     <text class="s" x="447" y="346" text-anchor="middle">oculta la IP del VPS</text>
 
     <rect class="card c-cf ghost" x="339" y="600" width="216" height="96" rx="8"/>
     <rect class="tile c-cf" x="349" y="610" width="32" height="32" rx="8"/><use href="#l-mqtt" x="354" y="615" width="22" height="22"/>
-    <text class="m k-cf" x="393" y="630">mqtt.  DNS-only</text>
-    <text class="s" x="447" y="686" text-anchor="middle">va directo al VPS</text>
+    <text class="m k-cf" x="393" y="623">mqtt.  ota.</text>
+    <text class="s" x="393" y="638">DNS-only</text>
+    <text class="s" x="447" y="682" text-anchor="middle">van directo al VPS</text>
 
     <rect class="card c-cf" x="339" y="722" width="216" height="62" rx="8"/>
     <circle class="dot c-cf" cx="365" cy="753" r="18"/><use href="#i-bucket" class="ico" x="354" y="742" width="22" height="22"/>
@@ -321,7 +322,7 @@ footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 
     <rect class="zone z-panel" x="595" y="60" width="690" height="740" rx="12"/>
     <use href="#l-debian" x="614" y="68" width="18" height="18"/><use href="#l-docker" x="637" y="68" width="20" height="18"/><text class="h" x="664" y="82">VPS · DEBIAN · DOCKER COMPOSE</text>
     <use href="#i-wall" class="badge" x="1012" y="70" width="16" height="16"/>
-    <text class="s" x="1270" y="83" text-anchor="end">firewall: entra sólo 8883/tcp y SSH</text>
+    <text class="s" x="1270" y="83" text-anchor="end">firewall: entra sólo 8883, 8443 y SSH</text>
 
     <rect class="card c-net" x="615" y="206" width="200" height="64" rx="8"/>
     <rect class="tile c-net" x="622" y="219" width="38" height="38" rx="8"/><use href="#l-cloudflare" x="627" y="224" width="28" height="28"/>
@@ -329,14 +330,14 @@ footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 
     <text class="s" x="669" y="251">conector del túnel</text>
     <use href="#l-docker" class="dock" x="795" y="212" width="14" height="14"/>
 
-    <rect class="card c-net" x="615" y="300" width="200" height="420" rx="8"/>
+    <rect class="card c-net" x="615" y="300" width="200" height="380" rx="8"/>
     <rect class="tile c-net" x="622" y="313" width="38" height="38" rx="8"/><use href="#l-haproxy" x="627" y="318" width="28" height="28"/>
     <text class="t" x="669" y="327">proxy</text>
     <text class="s" x="669" y="345">HAProxy · OpenRemote</text>
     <use href="#l-docker" class="dock" x="795" y="306" width="14" height="14"/>
     <text class="s" x="715" y="382" text-anchor="middle">reparte por host y path</text>
-    <text class="m k-iot" x="715" y="694" text-anchor="middle">TLS de MQTT · :8883</text>
-    <text class="s" x="715" y="710" text-anchor="middle">certificado Let's Encrypt</text>
+    <text class="m k-iot" x="715" y="620" text-anchor="middle">TLS de MQTT · :8883</text>
+    <text class="s" x="715" y="636" text-anchor="middle">certificado Let's Encrypt</text>
 
     <rect class="netzone" x="857" y="262" width="418" height="530" rx="12"/>
     <text class="s" x="1265" y="784" text-anchor="end">red interna Docker · sin puertos publicados</text>
@@ -366,7 +367,7 @@ footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 
     <rect class="card c-iot" x="870" y="640" width="210" height="64" rx="8"/>
     <rect class="tile c-iot" x="877" y="653" width="38" height="38" rx="8"/><use href="#l-hawkbit" x="880" y="656" width="32" height="32"/>
     <text class="t" x="924" y="667">hawkbit</text>
-    <text class="s" x="924" y="685">OTA · Eclipse hawkBit</text>
+    <text class="s" x="924" y="685">OTA · con proxy TLS</text>
     <use href="#l-docker" class="dock" x="1060" y="646" width="14" height="14"/>
 
     <rect class="card c-data" x="1105" y="410" width="165" height="250" rx="8"/>
@@ -402,9 +403,10 @@ footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 
     <rect class="lblbg" x="280" y="204" width="46" height="13" rx="3"/><text class="s k-net" x="303" y="215" text-anchor="middle">HTTPS</text>
     <line class="f f-web" x1="270" y1="382" x2="336" y2="382" marker-end="url(#a-web)"/>
     <rect class="lblbg" x="280" y="364" width="46" height="13" rx="3"/><text class="s k-net" x="303" y="375" text-anchor="middle">HTTPS</text>
-    <line class="f f-web" x1="270" y1="648" x2="337" y2="440" marker-end="url(#a-web)"/>
-    <text class="s k-net" x="333" y="482">OTA</text>
-    <text class="s k-net" x="333" y="496">HTTPS</text>
+    <line class="f f-web" x1="270" y1="692" x2="867" y2="692" marker-end="url(#a-web)"/>
+    <rect class="lblbg" x="280" y="697" width="46" height="13" rx="3"/><text class="s k-net" x="303" y="708" text-anchor="middle">HTTPS</text>
+    <rect class="lblbg" x="557" y="697" width="38" height="13" rx="3"/><text class="m k-net" x="576" y="708" text-anchor="middle">8443</text>
+    <rect class="lblbg" x="700" y="697" width="30" height="13" rx="3"/><text class="m k-net" x="715" y="708" text-anchor="middle">ota.</text>
     <line class="f f-web" x1="447" y1="186" x2="447" y2="209" marker-end="url(#a-web)"/>
     <text class="s k-net" x="455" y="202">si pasa</text>
     <line class="f f-web" x1="555" y1="238" x2="612" y2="238" marker-end="url(#a-web)"/>
@@ -417,8 +419,6 @@ footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 
     <text class="m k-net" x="832" y="418" text-anchor="middle">/api</text>
     <line class="f f-web" x1="815" y1="578" x2="867" y2="578" marker-end="url(#a-web)"/>
     <text class="m k-net" x="832" y="570" text-anchor="middle">app.</text>
-    <line class="f f-web" x1="815" y1="672" x2="867" y2="672" marker-end="url(#a-web)"/>
-    <text class="m k-net" x="832" y="664" text-anchor="middle">ota.</text>
     <line class="f f-web" x1="975" y1="546" x2="975" y2="517" marker-end="url(#a-web)"/>
     <text class="s k-net" x="965" y="536" text-anchor="end">REST · claim</text>
 
@@ -504,11 +504,12 @@ footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 
 <table>
   <thead><tr><th>Contenedor</th><th>Tipo</th><th>Origen</th><th>Qué hace</th><th>Expuesto</th><th>RAM</th></tr></thead>
   <tbody>
-    <tr><td><code>cloudflared</code></td><td><span class="tag c-net">entrada</span></td><td>Cloudflare</td><td>Abre una conexión saliente al edge y publica <code>app.</code>, <code>iot.</code> y <code>ota.</code> sin abrir puertos HTTP.</td><td>nada</td><td class="num">~50 MB (est.)</td></tr>
+    <tr><td><code>cloudflared</code></td><td><span class="tag c-net">entrada</span></td><td>Cloudflare</td><td>Abre una conexión saliente al edge y publica <code>app.</code> e <code>iot.</code> sin abrir puertos HTTP.</td><td>nada</td><td class="num">~50 MB (est.)</td></tr>
     <tr><td><code>proxy</code></td><td><span class="tag c-net">entrada</span></td><td>OpenRemote</td><td>Entrada única: reparte por host y path, y termina el TLS de MQTT.</td><td>8883/tcp</td><td class="num">114 MB (medido)</td></tr>
     <tr><td><code>keycloak</code></td><td><span class="tag c-id">identidad</span></td><td>OpenRemote</td><td>Usuarios, login, registro y roles del realm <code>ppc</code>. Reemplaza a Clerk.</td><td>interno</td><td class="num">712 MB (medido)</td></tr>
     <tr><td><code>manager</code></td><td><span class="tag c-iot">plataforma IoT</span></td><td>OpenRemote 1.34</td><td>Assets, histórico, reglas, alertas, API REST/WebSocket, broker MQTT, gráficos (Insights).</td><td>interno</td><td class="num">550 MB en reposo (medido)</td></tr>
-    <tr><td><code>hawkbit</code></td><td><span class="tag c-iot">OTA</span></td><td>Eclipse (EPL-2.0)</td><td>Servidor de OTA: guarda firmwares, arma rollouts escalonados y registra qué versión tiene cada placa. Tiene una UI web opcional (Simple UI) para el operador, que iría detrás de Access.</td><td>interno</td><td class="num">0,5–1 GB (est.)</td></tr>
+    <tr><td><code>hawkbit</code></td><td><span class="tag c-iot">OTA</span></td><td>Eclipse (EPL-2.0)</td><td>Servidor de OTA 1.2: guarda firmwares firmados, arma rollouts escalonados y registra qué versión tiene cada placa. Un nginx propio (10 MB) expone sólo el API de las placas con TLS; la gestión queda interna.</td><td>8443/tcp (sólo API de placas)</td><td class="num">840 MB (medido)</td></tr>
+    <tr><td><code>hawkbit-ui</code></td><td><span class="tag c-iot">OTA</span></td><td>Eclipse (EPL-2.0)</td><td>Consola de actualizaciones para el operador, detrás de Access.</td><td>interno</td><td class="num">400 MB (medido)</td></tr>
     <tr><td><code>ppc-portal</code></td><td><span class="tag c-app">aplicación web</span></td><td><span class="tag own">propio</span></td><td>UI del cultivador. Login OIDC contra Keycloak y API de claim: recibe el código de la placa y la vincula al usuario por REST.</td><td>interno</td><td class="num">~200 MB (est.)</td></tr>
     <tr><td><code>postgresql</code></td><td><span class="tag c-data">datos</span></td><td>OpenRemote</td><td>PostgreSQL con TimescaleDB 2.26 y PostGIS 3.6. Base <code>openremote</code> (Keycloak usa un schema adentro) y una base aparte para hawkBit.</td><td>interno</td><td class="num">131 MB en reposo (medido)</td></tr>
     <tr><td><code>backup</code></td><td><span class="tag c-data">datos</span></td><td><span class="tag own">propio</span></td><td>Cron con <code>pg_dump</code> diario y subida cifrada a R2 (rclone o restic).</td><td>interno</td><td class="num">mínima</td></tr>
@@ -524,7 +525,7 @@ footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 
   <tbody>
     <tr><td><code>app.&lt;dominio&gt;</code></td><td>CNAME al túnel</td><td><span class="tag c-cf">naranja</span></td><td><code>proxy</code> → <code>ppc-portal</code></td></tr>
     <tr><td><code>iot.&lt;dominio&gt;</code></td><td>CNAME al túnel</td><td><span class="tag c-cf">naranja</span></td><td><code>proxy</code> → <code>manager</code> (<code>/api</code>, <code>/manager</code>) y <code>keycloak</code> (<code>/auth</code>)</td></tr>
-    <tr><td><code>ota.&lt;dominio&gt;</code></td><td>CNAME al túnel</td><td><span class="tag c-cf">naranja</span></td><td><code>proxy</code> → <code>hawkbit</code></td></tr>
+    <tr><td><code>ota.&lt;dominio&gt;</code></td><td>A → IP del VPS</td><td><span class="tag c-ext">gris (DNS-only)</span></td><td>proxy TLS de <code>hawkbit</code> :8443. No puede pasar por Cloudflare: el TLS entra en la RAM del ESP8266 sólo con fragmentos chicos (MFLN) y Cloudflare no los acepta</td></tr>
     <tr><td><code>mqtt.&lt;dominio&gt;</code></td><td>A → IP del VPS</td><td><span class="tag c-ext">gris (DNS-only)</span></td><td><code>proxy</code> :8883</td></tr>
   </tbody>
 </table>
@@ -537,7 +538,7 @@ footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 
     <ul>
       <li><strong>Lecturas:</strong> la placa publica cada valor en <code>mqtt.:8883</code> con TLS y su propio usuario de servicio. El proxy lo pasa al broker del <code>manager</code>, que lo guarda como histórico y evalúa las reglas.</li>
       <li><strong>Control:</strong> el cultivador cambia una salida en el portal, el <code>manager</code> actualiza el atributo y la placa lo recibe por su suscripción MQTT.</li>
-      <li><strong>OTA:</strong> la placa consulta <code>ota.</code> por HTTPS (a través de Cloudflare) y, si hay una versión asignada, la descarga.</li>
+      <li><strong>OTA:</strong> la placa consulta <code>ota.:8443</code> por HTTPS directo al VPS, con su propia credencial. Si hay una versión asignada guarda una copia de la actual, baja la nueva, verifica firma, modelo y versión, y la instala. Si la nueva falla, vuelve sola a la copia.</li>
     </ul>
   </div>
   <div class="panel">
@@ -561,7 +562,7 @@ footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 
 
 <h2>Tamaño del VPS</h2>
 <div class="prose">
-  <p>Los 4 contenedores de OpenRemote usan ~1,5 GB en reposo (medido). Sumando hawkBit, portal y cloudflared, el total en reposo ronda los 2,5 GB. Con carga, la JVM del <code>manager</code> y el caché de PostgreSQL crecen.</p>
+  <p>Los 4 contenedores de OpenRemote usan ~1,5 GB en reposo (medido). Sumando hawkBit con su consola (1,25 GB, medido), portal y cloudflared, el total en reposo ronda los 3 GB. Con carga, la JVM del <code>manager</code> y el caché de PostgreSQL crecen.</p>
   <p><strong>Recomendado: 4 vCPU, 8 GB de RAM y 80 GB de SSD.</strong> Con 4 GB arranca, pero queda justo. El disco depende del histórico (placas × atributos × frecuencia de envío): hay que fijar una retención con <code>OR_DATA_POINTS_MAX_AGE_WEEKS</code>. Conviene una región cercana a los clientes, porque MQTT va directo al VPS sin pasar por la red de Cloudflare.</p>
 </div>
 
@@ -577,7 +578,7 @@ footer { margin-top: 56px; font-size: 0.85rem; color: var(--muted); border-top: 
     <tr><td>Última lectura en memoria</td><td>Histórico en TimescaleDB, gráficos y alertas</td></tr>
     <tr><td>Firmware por USB</td><td>OTA con hawkBit</td></tr>
     <tr><td>Syslog a una IP fija de la LAN</td><td>A definir: logs como atributo de la placa o un servicio de logs</td></tr>
-    <tr><td>Túnel con 2 hostnames (<code>api.</code>, <code>app.</code>)</td><td>Túnel con 3 hostnames (<code>app.</code>, <code>iot.</code>, <code>ota.</code>)</td></tr>
+    <tr><td>Túnel con 2 hostnames (<code>api.</code>, <code>app.</code>)</td><td>Túnel con 2 hostnames (<code>app.</code>, <code>iot.</code>) y 2 directos (<code>mqtt.</code>, <code>ota.</code>)</td></tr>
   </tbody>
 </table>
 </div>
