@@ -21,9 +21,15 @@ import {
 } from '@/lib/openremote';
 
 const POLL_INTERVAL_MS = 5000;
-// Re-lecturas después de una orden: la placa confirma en unos cientos de ms
-const CONFIRM_REFRESH_MS = [600, 1500, 3000];
-const CONFIRM_TIMEOUT_MS = 8000;
+// Con una orden sin confirmar se lee cada segundo: la placa confirma en unos
+// cientos de ms, y con el polling normal (5 s) la confirmación podía llegar
+// después del plazo y mostrarse un error de una orden que sí se cumplió
+const CONFIRM_POLL_MS = 1000;
+const CONFIRM_TIMEOUT_MS = 10000;
+// Cuánto queda a la vista el error de una salida
+const OUTPUT_ERROR_MS = 15000;
+
+const OFFLINE_HELP = 'La placa está sin conexión, la orden no se envió.';
 
 const outputKey = (deviceId: string, outputId: number) => `${deviceId}:${outputId}`;
 
@@ -37,6 +43,9 @@ interface DeviceContextType {
   // Salidas con una orden enviada y todavía sin confirmar: clave
   // "<deviceId>:<outputId>" -> estado pedido
   pendingOutputs: ReadonlyMap<string, boolean>;
+  // Última orden fallida de cada salida (misma clave) -> mensaje. Se borra
+  // sola, al reintentar, o si la placa termina reportando el estado pedido
+  outputErrors: ReadonlyMap<string, string>;
   linkDeviceByCode: (code: string) => Promise<LinkResult>;
   unlinkDevice: (deviceId: string) => Promise<LinkResult>;
   requestDeviceInfo: (deviceId: string) => void;
@@ -66,9 +75,15 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   // El token se renueva solo; se lee siempre el último sin reiniciar el polling
   const tokenRef = useRef<string | undefined>(undefined);
   tokenRef.current = auth.user?.access_token;
+  // OpenRemote responde 500 (no 401) a un token vencido
+  const expiredRef = useRef(false);
+  expiredRef.current = auth.user?.expired === true;
   const devicesRef = useRef<Device[]>([]);
   const lastSignatureRef = useRef<string>('');
   const pendingRef = useRef(new Map<string, { target: boolean; timer: ReturnType<typeof setTimeout> }>());
+  const [outputErrors, setOutputErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const outputErrorsRef = useRef(
+    new Map<string, { target: boolean; message: string; timer: ReturnType<typeof setTimeout> }>());
   const inFlightRef = useRef(false);
 
   const clearPending = useCallback((key: string) => {
@@ -78,6 +93,21 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     pendingRef.current.delete(key);
     setPendingOutputs(new Map([...pendingRef.current].map(([k, v]) => [k, v.target])));
   }, []);
+
+  const clearOutputError = useCallback((key: string) => {
+    const entry = outputErrorsRef.current.get(key);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    outputErrorsRef.current.delete(key);
+    setOutputErrors(new Map([...outputErrorsRef.current].map(([k, v]) => [k, v.message])));
+  }, []);
+
+  const failOutput = useCallback((key: string, target: boolean, message: string) => {
+    clearOutputError(key);
+    const timer = setTimeout(() => clearOutputError(key), OUTPUT_ERROR_MS);
+    outputErrorsRef.current.set(key, { target, message, timer });
+    setOutputErrors(new Map([...outputErrorsRef.current].map(([k, v]) => [k, v.message])));
+  }, [clearOutputError]);
 
   const refresh = useCallback(async () => {
     const token = tokenRef.current;
@@ -93,11 +123,18 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         devicesRef.current = newDevices;
         setDevices(newDevices);
         setDeviceInfos(newInfos);
-        // Órdenes confirmadas: la placa ya reporta el estado pedido
-        for (const [key, { target }] of [...pendingRef.current]) {
+        // Órdenes confirmadas: la placa ya reporta el estado pedido. Vale
+        // también para una que se dio por fallida y llegó tarde.
+        const reached = (key: string, target: boolean) => {
           const [deviceId, outputId] = key.split(':');
           const output = newInfos.get(deviceId)?.digitalOutputs?.find((o) => o.id === Number(outputId));
-          if (output?.state === target) clearPending(key);
+          return output?.state === target;
+        };
+        for (const [key, { target }] of [...pendingRef.current]) {
+          if (reached(key, target)) clearPending(key);
+        }
+        for (const [key, { target }] of [...outputErrorsRef.current]) {
+          if (reached(key, target)) clearOutputError(key);
         }
       }
       setIsConnected(true);
@@ -105,13 +142,13 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     } catch (err) {
       console.error('[OR] Error al leer las placas:', err);
       setIsConnected(false);
-      setError(err instanceof OpenRemoteError && err.status === 401
+      setError((err instanceof OpenRemoteError && err.status === 401) || expiredRef.current
         ? 'La sesión venció, volvé a ingresar'
         : 'No se pudo conectar con la nube');
     } finally {
       inFlightRef.current = false;
     }
-  }, [userId, clearPending]);
+  }, [userId, clearPending, clearOutputError]);
 
   useEffect(() => {
     if (!auth.isAuthenticated) {
@@ -129,28 +166,49 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return () => clearInterval(id);
   }, [auth.isAuthenticated, refresh]);
 
+  // Con órdenes sin confirmar, leer seguido (aunque la pestaña no esté al frente)
+  const hasPending = pendingOutputs.size > 0;
+  useEffect(() => {
+    if (!hasPending) return;
+    const id = setInterval(refresh, CONFIRM_POLL_MS);
+    return () => clearInterval(id);
+  }, [hasPending, refresh]);
+
   const controlDigitalOutput = useCallback((deviceId: string, outputId: number, state: boolean) => {
     const token = tokenRef.current;
     const device = devicesRef.current.find((d) => d.device_id === deviceId);
     const key = outputKey(deviceId, outputId);
     if (!token || !device?.asset_id || pendingRef.current.has(key)) return;
+    clearOutputError(key);
+    // Sin conexión la orden se perdería: la placa no recibe lo que se le
+    // mandó mientras estaba desconectada
+    if (!device.is_online) {
+      failOutput(key, state, OFFLINE_HELP);
+      return;
+    }
 
-    const timer = setTimeout(() => {
+    const isCurrent = () => pendingRef.current.get(key)?.timer === timer;
+    const timer: ReturnType<typeof setTimeout> = setTimeout(async () => {
+      await refresh();  // última lectura antes de darla por perdida
+      if (!isCurrent()) return;  // confirmada
       clearPending(key);
-      setError(`La placa no confirmó el cambio de la salida ${outputId}`);
+      const online = devicesRef.current.find((d) => d.device_id === deviceId)?.is_online;
+      failOutput(key, state, online
+        ? 'La placa no respondió. Probá de nuevo.'
+        : 'La placa perdió la conexión y la orden no llegó.');
     }, CONFIRM_TIMEOUT_MS);
     pendingRef.current.set(key, { target: state, timer });
     setPendingOutputs(new Map([...pendingRef.current].map(([k, v]) => [k, v.target])));
-    setError(null);
 
     writeAttribute(token, device.asset_id, `output${outputId}`, state)
-      .then(() => CONFIRM_REFRESH_MS.forEach((ms) => setTimeout(refresh, ms)))
+      .then(refresh)
       .catch((err) => {
         console.error('[OR] Error al controlar la salida:', err);
+        if (!isCurrent()) return;
         clearPending(key);
-        setError(`No se pudo cambiar la salida ${outputId}`);
+        failOutput(key, state, 'No se pudo enviar la orden a la nube. Probá de nuevo.');
       });
-  }, [refresh, clearPending]);
+  }, [refresh, clearPending, clearOutputError, failOutput]);
 
   const requestDeviceInfo = useCallback(() => { refresh(); }, [refresh]);
 
@@ -189,6 +247,7 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   // Limpiar timers al desmontar
   useEffect(() => () => {
     for (const { timer } of pendingRef.current.values()) clearTimeout(timer);
+    for (const { timer } of outputErrorsRef.current.values()) clearTimeout(timer);
   }, []);
 
   const contextValue = useMemo<DeviceContextType>(() => ({
@@ -197,12 +256,13 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     isConnected,
     error,
     pendingOutputs,
+    outputErrors,
     linkDeviceByCode,
     unlinkDevice,
     requestDeviceInfo,
     controlDigitalOutput,
     reconnect: requestDeviceInfo,
-  }), [devices, deviceInfos, isConnected, error, pendingOutputs, linkDeviceByCode, unlinkDevice,
+  }), [devices, deviceInfos, isConnected, error, pendingOutputs, outputErrors, linkDeviceByCode, unlinkDevice,
        requestDeviceInfo, controlDigitalOutput]);
 
   return <DeviceContext.Provider value={contextValue}>{children}</DeviceContext.Provider>;

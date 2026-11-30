@@ -15,7 +15,7 @@ interface DeviceDetailProps {
 
 export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) => {
   const auth = useAuth();
-  const { deviceInfos, pendingOutputs, error, requestDeviceInfo, controlDigitalOutput } = useDevices();
+  const { deviceInfos, pendingOutputs, outputErrors, error, requestDeviceInfo, controlDigitalOutput } = useDevices();
 
   const deviceInfo = deviceInfos.get(device.device_id);
   // Sólo se muestra "cargando" la primera vez; después el contexto
@@ -40,6 +40,12 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
     (deviceInfo?.digitalOutputs ?? [])
       .filter((o) => pendingOutputs.has(pendingKey(device.device_id, o.id)))
       .map((o) => o.id),
+  );
+
+  const outputErrorById = new Map(
+    (deviceInfo?.digitalOutputs ?? [])
+      .map((o) => [o.id, outputErrors.get(pendingKey(device.device_id, o.id))] as const)
+      .filter((e): e is readonly [number, string] => e[1] !== undefined),
   );
 
   const handleOutputToggle = (outputId: number, currentState: boolean) => {
@@ -147,6 +153,8 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
                   digitalOutputs={deviceInfo.digitalOutputs}
                   alarms={deviceInfo.alarms}
                   pendingOutputIds={pendingOutputIds}
+                  outputErrors={outputErrorById}
+                  online={device.is_online}
                   onOutputToggle={handleOutputToggle}
                 />
               )}
