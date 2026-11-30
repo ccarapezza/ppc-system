@@ -1,24 +1,34 @@
 #!/usr/bin/env python3
-"""Configura en Keycloak lo que OpenRemote no expone (idempotente).
+"""Deja OpenRemote/Keycloak listo para PPC (idempotente: se puede repetir).
 
 Realm ppc:
+  - lo crea si falta (por la API de OpenRemote, que arma sus clientes y roles);
+  - registro abierto con el email como usuario; sin verificación ni
+    recuperación de contraseña mientras no haya SMTP;
+  - roles de un usuario nuevo: restricted_user + read:assets +
+    write:attributes + read:insights (sólo ve y maneja sus placas);
   - idioma: español por defecto, inglés como alternativa;
+  - protección contra fuerza bruta (también en master);
   - cliente "ppc-portal": cliente OIDC público (Authorization Code + PKCE)
     para el portal Next.js. Sus tokens llevan los roles del cliente
     "openremote", así que sirven directamente contra la API de OpenRemote;
-  - cliente "ppc-linker": usuario de servicio del servidor del portal para
-    vincular placas por código (permisos mínimos). Su secret queda en
-    infra/openremote/.env como OR_LINKER_CLIENT_SECRET.
+  - usuarios de servicio (client_credentials), con sus secrets en el .env:
+      ppc-provisioner  alta de placas (provision_device.py, board.py):
+                       read + write              -> OR_PPC_CLIENT_SECRET
+      ppc-linker       vinculación por código desde el portal:
+                       read:assets + write:assets -> OR_LINKER_CLIENT_SECRET
 
 Uso:
-  python3 setup_keycloak.py
+  python3 setup_keycloak.py                                # local
+  infra/vps/admin.sh python3 infra/openremote/poc/setup_keycloak.py   # VPS
 
-Lee de infra/openremote/.env:
+Lee de infra/openremote/.env (o del archivo de PPC_ENV):
   OR_ADMIN_PASSWORD   clave del admin (se usa admin-cli del realm master)
   PORTAL_URLS         orígenes del portal separados por coma
                       (p. ej. http://localhost:3001,https://app.cc-lab.space)
 Variables opcionales: OR_URL (por defecto https://localhost).
 """
+import contextlib
 import json
 import os
 import ssl
@@ -31,13 +41,20 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 REALM = "ppc"
 PORTAL_CLIENT = "ppc-portal"
-LINKER_CLIENT = "ppc-linker"
-LINKER_ROLES = {"read:assets", "write:assets"}
+SERVICE_CLIENTS = {
+    # cliente: (nombre, roles del cliente "openremote", variable del secret)
+    "ppc-provisioner": ("PPC: alta de placas", {"read", "write"}, "OR_PPC_CLIENT"),
+    "ppc-linker": ("Portal PPC: vinculación de placas", {"read:assets", "write:assets"}, "OR_LINKER_CLIENT"),
+}
+DEFAULT_USER_ROLES = {"read:assets", "write:attributes", "read:insights"}  # del cliente "openremote"
 
-# Certificado autofirmado en local. En el VPS quitar esto.
+# El proxy de OpenRemote tiene certificado autofirmado (en local, y en el VPS
+# detrás de Cloudflare): no se verifica. Contra el VPS se llega por túnel SSH.
 SSL_CTX = ssl.create_default_context()
 SSL_CTX.check_hostname = False
 SSL_CTX.verify_mode = ssl.CERT_NONE
+
+ENV_PATH = Path(os.environ.get("PPC_ENV") or REPO / "infra/openremote/.env")
 
 
 def load_env(path):
@@ -48,6 +65,18 @@ def load_env(path):
             k, v = line.split("=", 1)
             env[k.strip()] = v.strip().strip('"').strip("'")
     return env
+
+
+def save_env(updates):
+    """Escribe claves en el .env conservando el resto (y sus comentarios)."""
+    lines = ENV_PATH.read_text().splitlines()
+    pending = dict(updates)
+    for i, line in enumerate(lines):
+        key = line.split("=", 1)[0].strip()
+        if "=" in line and not line.lstrip().startswith("#") and key in pending:
+            lines[i] = f"{key}={pending.pop(key)}"
+    lines += [f"{k}={v}" for k, v in pending.items()]
+    ENV_PATH.write_text("\n".join(lines) + "\n")
 
 
 def request(method, url, token=None, payload=None, form=None):
@@ -70,26 +99,78 @@ def request(method, url, token=None, payload=None, form=None):
         sys.exit(f"{method} {url} -> {e.code}: {e.read().decode()[:400]}")
 
 
+def password_token(base, client_id, password):
+    return request("POST", f"{base}/auth/realms/master/protocol/openid-connect/token", form={
+        "grant_type": "password", "client_id": client_id, "username": "admin", "password": password,
+    })["access_token"]
+
+
+@contextlib.contextmanager
+def direct_grants(base, kc_token, client_id):
+    """La API de OpenRemote sólo acepta tokens de su cliente "openremote", que
+    no admite usuario y clave directos. Se habilitan sólo para pedir un token y
+    se vuelven a cerrar enseguida."""
+    clients = f"{base}/auth/admin/realms/master/clients"
+    cid = request("GET", f"{clients}?clientId={client_id}", kc_token)[0]["id"]
+    before = request("GET", f"{clients}/{cid}", kc_token)["directAccessGrantsEnabled"]
+    request("PUT", f"{clients}/{cid}", kc_token, {"directAccessGrantsEnabled": True})
+    try:
+        yield
+    finally:
+        request("PUT", f"{clients}/{cid}", kc_token, {"directAccessGrantsEnabled": before})
+
+
+def ensure_realm(base, kc_token, password):
+    if any(r["realm"] == REALM for r in request("GET", f"{base}/auth/admin/realms", kc_token) or []):
+        return
+    with direct_grants(base, kc_token, "openremote"):
+        or_token = password_token(base, "openremote", password)
+    request("POST", f"{base}/api/master/realm", or_token, {
+        "name": REALM, "displayName": "PPC", "enabled": True,
+        "registrationAllowed": True, "registrationEmailAsUsername": True, "loginWithEmail": True,
+        "rememberMe": True, "verifyEmail": False, "resetPasswordAllowed": False,
+        "duplicateEmailsAllowed": False,
+    })
+    print(f"Realm {REALM} creado")
+
+
+def ensure_default_roles(admin, token):
+    default = f"{admin}/roles/default-roles-{REALM}/composites"
+    current = request("GET", default, token) or []
+    names = {r["name"] for r in current}
+    missing = []
+    if "restricted_user" not in names:
+        missing.append(request("GET", f"{admin}/roles/restricted_user", token))
+    orc = request("GET", f"{admin}/clients?clientId=openremote", token)[0]["id"]
+    missing += [r for r in request("GET", f"{admin}/clients/{orc}/roles", token)
+                if r["name"] in DEFAULT_USER_ROLES and r["name"] not in names]
+    if missing:
+        request("POST", default, token, missing)
+    print(f"Usuario nuevo de {REALM}: restricted_user + {', '.join(sorted(DEFAULT_USER_ROLES))}")
+
+
 def main():
-    env = load_env(REPO / "infra/openremote/.env")
-    base = os.environ.get("OR_URL", "https://localhost").rstrip("/") + "/auth"
+    env = load_env(ENV_PATH)
+    base = os.environ.get("OR_URL", "https://localhost").rstrip("/")
     origins = [o.strip().rstrip("/") for o in env.get("PORTAL_URLS", "").split(",") if o.strip()]
     if not origins:
-        sys.exit("Falta PORTAL_URLS en infra/openremote/.env")
+        sys.exit(f"Falta PORTAL_URLS en {ENV_PATH}")
 
-    token = request("POST", f"{base}/realms/master/protocol/openid-connect/token", form={
-        "grant_type": "password", "client_id": "admin-cli",
-        "username": "admin", "password": env["OR_ADMIN_PASSWORD"],
-    })["access_token"]
-    admin = f"{base}/admin/realms/{REALM}"
+    token = password_token(base, "admin-cli", env["OR_ADMIN_PASSWORD"])
+    ensure_realm(base, token, env["OR_ADMIN_PASSWORD"])
+    admin = f"{base}/auth/admin/realms/{REALM}"
 
-    # Idioma del login y de los emails
+    # Registro, idioma y fuerza bruta. Sin SMTP no hay verificación de email
+    # ni recuperación de contraseña.
     request("PUT", admin, token, {
-        "internationalizationEnabled": True,
-        "supportedLocales": ["es", "en"],
-        "defaultLocale": "es",
+        "registrationAllowed": True, "registrationEmailAsUsername": True,
+        "loginWithEmailAllowed": True, "duplicateEmailsAllowed": False, "rememberMe": True,
+        "internationalizationEnabled": True, "supportedLocales": ["es", "en"], "defaultLocale": "es",
+        "bruteForceProtected": True,
     })
-    print("Realm ppc: español por defecto (es, en)")
+    request("PUT", f"{base}/auth/admin/realms/master", token, {"bruteForceProtected": True})
+    print(f"Realm {REALM}: registro con email, español por defecto (es, en), protección contra fuerza bruta")
+    ensure_default_roles(admin, token)
 
     client = {
         "clientId": PORTAL_CLIENT,
@@ -119,18 +200,17 @@ def main():
         request("POST", f"{admin}/clients", token, client)
         print(f"Cliente {PORTAL_CLIENT} creado: {', '.join(origins)}")
 
-    ensure_linker(admin, token)
+    for client_id, (name, roles, env_key) in SERVICE_CLIENTS.items():
+        ensure_service_client(admin, token, client_id, name, roles, env_key, env)
 
 
-def ensure_linker(admin, token):
-    """Usuario de servicio con el que el servidor del portal vincula placas.
-    Permisos mínimos: buscar assets y administrar vínculos usuario-asset.
-    No puede escribir atributos (controlar placas) ni reglas."""
-    existing = request("GET", f"{admin}/clients?clientId={LINKER_CLIENT}", token)
+def ensure_service_client(admin, token, client_id, name, roles, env_key, env):
+    """Usuario de servicio con exactamente esos roles del cliente "openremote"."""
+    existing = request("GET", f"{admin}/clients?clientId={client_id}", token)
     if not existing:
         request("POST", f"{admin}/clients", token, {
-            "clientId": LINKER_CLIENT,
-            "name": "Portal PPC: vinculación de placas",
+            "clientId": client_id,
+            "name": name,
             "enabled": True,
             "protocol": "openid-connect",
             "publicClient": False,
@@ -139,8 +219,8 @@ def ensure_linker(admin, token):
             "directAccessGrantsEnabled": False,
             "fullScopeAllowed": True,         # incluye los roles de "openremote"
         })
-        existing = request("GET", f"{admin}/clients?clientId={LINKER_CLIENT}", token)
-        print(f"Cliente {LINKER_CLIENT} creado")
+        existing = request("GET", f"{admin}/clients?clientId={client_id}", token)
+        print(f"Cliente {client_id} creado")
     cid = existing[0]["id"]
     sa_user = request("GET", f"{admin}/clients/{cid}/service-account-user", token)["id"]
 
@@ -150,27 +230,21 @@ def ensure_linker(admin, token):
     if defaults:
         request("DELETE", f"{admin}/users/{sa_user}/role-mappings/realm", token, defaults)
 
-    # Roles del cliente "openremote": exactamente LINKER_ROLES (quita los que sobren)
+    # Roles del cliente "openremote": exactamente los pedidos (quita los que sobren)
     orc = request("GET", f"{admin}/clients?clientId=openremote", token)[0]["id"]
     mapping = f"{admin}/users/{sa_user}/role-mappings/clients/{orc}"
     current = request("GET", mapping, token) or []
-    extra = [r for r in current if r["name"] not in LINKER_ROLES]
+    extra = [r for r in current if r["name"] not in roles]
     if extra:
         request("DELETE", mapping, token, extra)
-    wanted = [r for r in request("GET", f"{admin}/clients/{orc}/roles", token)
-              if r["name"] in LINKER_ROLES]
+    wanted = [r for r in request("GET", f"{admin}/clients/{orc}/roles", token) if r["name"] in roles]
     request("POST", mapping, token, wanted)
-    print(f"Cliente {LINKER_CLIENT}: roles {', '.join(sorted(LINKER_ROLES))}")
+    print(f"Cliente {client_id}: roles {', '.join(sorted(roles))}")
 
     secret = request("GET", f"{admin}/clients/{cid}/client-secret", token)["value"]
-    env_path = REPO / "infra/openremote/.env"
-    env = load_env(env_path)
-    if env.get("OR_LINKER_CLIENT_SECRET") != secret:
-        lines = [l for l in env_path.read_text().splitlines()
-                 if not l.startswith(("OR_LINKER_CLIENT_ID=", "OR_LINKER_CLIENT_SECRET="))]
-        lines += [f"OR_LINKER_CLIENT_ID={LINKER_CLIENT}", f"OR_LINKER_CLIENT_SECRET={secret}"]
-        env_path.write_text("\n".join(lines) + "\n")
-        print(f"Secret de {LINKER_CLIENT} guardado en infra/openremote/.env (OR_LINKER_CLIENT_SECRET)")
+    if env.get(f"{env_key}_SECRET") != secret or env.get(f"{env_key}_ID") != client_id:
+        save_env({f"{env_key}_ID": client_id, f"{env_key}_SECRET": secret})
+        print(f"Secret de {client_id} guardado en {ENV_PATH} ({env_key}_SECRET)")
 
 
 if __name__ == "__main__":
