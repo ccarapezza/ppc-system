@@ -13,6 +13,8 @@ Lee credenciales de:
   infra/openremote/.env  -> OR_PPC_CLIENT_ID / OR_PPC_CLIENT_SECRET
                             (usuario de servicio del realm ppc)
   ppc-backend/.env       -> MQTT_ADMIN_USER / MQTT_ADMIN_PASSWORD
+o, si está definida PPC_ENV, todo de ese archivo (infra/vps/admin.sh la usa
+para trabajar contra el VPS).
 Variables opcionales:
   OR_URL       (por defecto https://localhost)
   BROKER_HOST  (por defecto host.docker.internal: el broker corre en el host)
@@ -35,14 +37,15 @@ REPO = Path(__file__).resolve().parents[3]
 REALM = "ppc"
 AGENT_NAME = "Broker PPC"
 
-# Certificado autofirmado en local: no se verifica. En el VPS hay que usar
-# el certificado real y quitar esto.
+# El proxy de OpenRemote tiene certificado autofirmado (en local, y en el VPS
+# detrás de Cloudflare): no se verifica. Contra el VPS se llega por túnel SSH.
 SSL_CTX = ssl.create_default_context()
 SSL_CTX.check_hostname = False
 SSL_CTX.verify_mode = ssl.CERT_NONE
 
 
 def load_env(path):
+    path = os.environ.get("PPC_ENV") or path
     env = {}
     for line in Path(path).read_text().splitlines():
         line = line.strip()
@@ -318,8 +321,8 @@ def main():
                      or_env["OR_PPC_CLIENT_ID"], or_env["OR_PPC_CLIENT_SECRET"])
 
     agent_id = ensure_agent(orc, be_env["MQTT_ADMIN_USER"], be_env["MQTT_ADMIN_PASSWORD"],
-                            os.environ.get("BROKER_HOST", "host.docker.internal"),
-                            int(os.environ.get("BROKER_PORT", "1883")))
+                            os.environ.get("BROKER_HOST") or be_env.get("BROKER_HOST", "host.docker.internal"),
+                            int(os.environ.get("BROKER_PORT") or be_env.get("BROKER_PORT", "1883")))
 
     name = args.name or f"PPC {mac}"
     attributes = device_attributes(agent_id, mac, args.outputs, args.device_type)

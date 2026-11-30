@@ -27,12 +27,7 @@ fi
 . ./.env
 
 # 2. Base y usuario propios en el PostgreSQL de OpenRemote
-docker exec -i "$PG_CONTAINER" psql -q -U postgres -v ON_ERROR_STOP=1 -v pw="$HAWKBIT_DB_PASSWORD" <<'SQL'
-SELECT 'CREATE ROLE hawkbit LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'hawkbit') \gexec
-ALTER ROLE hawkbit LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'pw';
-SELECT 'CREATE DATABASE hawkbit OWNER hawkbit' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'hawkbit') \gexec
-REVOKE CONNECT ON DATABASE hawkbit FROM PUBLIC;
-SQL
+docker exec -i "$PG_CONTAINER" psql -q -U postgres -v ON_ERROR_STOP=1 -v pw="$HAWKBIT_DB_PASSWORD" < db.sql
 echo "base hawkbit lista"
 
 # 3. Claves de firma de firmware (principal y de respaldo) y CA de las placas
@@ -51,30 +46,5 @@ if [ ! -f "$KEYS/ca.key" ]; then
   echo "CA de las placas creada (20 años)"
 fi
 
-# 4. Certificado de los servidores de las placas (OTA y MQTT). Se vuelve a emitir
-#    con cada corrida: las placas confían en la CA, así que se puede renovar sin
-#    tocarlas. Empieza a valer desde la fecha de la CA: una placa que todavía no
-#    tiene hora de internet valida con la fecha de su firmware.
-mkdir -p certs
-[ -f certs/server.key ] || openssl ecparam -name prime256v1 -genkey -noout -out certs/server.key
-since=$(date -u -d "$(openssl x509 -in "$KEYS/ca.pem" -noout -startdate | cut -d= -f2)" +%Y%m%d%H%M%SZ)
-until=$(date -u -d "+397 days" +%Y%m%d%H%M%SZ)
-san=""
-for h in $(echo "$BOARD_HOSTS" | tr ',' ' '); do
-  san="${san}DNS:$h,"
-  echo "$h" | grep -Eq '^[0-9.]+$' && san="${san}IP:$h,"
-done
-openssl req -new -key certs/server.key -subj "/CN=$(echo "$BOARD_HOSTS" | cut -d, -f1)" \
-  | openssl x509 -req -sha256 -not_before "$since" -not_after "$until" -CA "$KEYS/ca.pem" -CAkey "$KEYS/ca.key" -CAcreateserial \
-      -extfile /dev/fd/3 -out certs/server.pem.new 3<<EXT 2>/dev/null
-basicConstraints=CA:FALSE
-keyUsage=critical,digitalSignature
-extendedKeyUsage=serverAuth
-subjectAltName=${san%,}
-EXT
-openssl verify -CAfile "$KEYS/ca.pem" certs/server.pem.new >/dev/null
-cat certs/server.pem.new > certs/server.pem && rm certs/server.pem.new  # mismo archivo: está montado en nginx
-cp "$KEYS/ca.pem" certs/ca.pem
-# nginx corre como root al arrancar y lee la clave; los demás no
-chmod 600 certs/server.key; chmod 644 certs/server.pem certs/ca.pem
-echo "certificado del proxy emitido para: $BOARD_HOSTS (397 días)"
+# 4. Certificado de los servidores de las placas (OTA y MQTT)
+./issue_cert.sh certs "$BOARD_HOSTS"

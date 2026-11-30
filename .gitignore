@@ -16,3 +16,10 @@ infra/hawkbit/certs/
 
 # Fábrica: direcciones de esta instalación
 infra/factory/.env
+
+# VPS: configuración y certificado de producción (infra/vps/deploy.sh)
+infra/vps/.env*
+!infra/vps/.env.example
+infra/vps/certs/
+
+__pycache__/

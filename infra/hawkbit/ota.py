@@ -97,9 +97,10 @@ def identity(firmware):
 # ── API de gestión de hawkBit (sólo local) ───────────────────────────────────
 
 def load_env():
-    path = HERE / ".env"
+    # PPC_ENV: configuración del VPS (infra/vps/admin.sh)
+    path = Path(os.environ.get("PPC_ENV") or HERE / ".env")
     if not path.exists():
-        die("falta infra/hawkbit/.env: ejecutá ./setup.sh")
+        die(f"falta {path}: ejecutá ./setup.sh")
     return dict(l.split("=", 1) for l in path.read_text().splitlines() if "=" in l and not l.startswith("#"))
 
 

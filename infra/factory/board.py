@@ -10,6 +10,7 @@
   board.py list            placas con credencial
 
 Direcciones de los servidores: infra/factory/.env (ver .env.example).
+Contra el VPS: infra/vps/admin.sh infra/factory/board.py register ...
 La clave de cada placa existe sólo en la placa; acá queda su hash.
 """
 import argparse
@@ -19,6 +20,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import subprocess
 import sys
 import time
@@ -27,6 +29,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 DEVICES = Path(os.environ.get("MQTT_DEVICES_FILE", REPO / "ppc-backend/devices.json"))
+# host:ruta de devices.json en otra máquina (el VPS, ver infra/vps/admin.sh)
+DEVICES_SSH = os.environ.get("MQTT_DEVICES_SSH", "")
 sys.path[:0] = [str(REPO / "infra/hawkbit"), str(REPO / "infra/openremote/poc")]
 
 
@@ -43,15 +47,31 @@ def normalize_mac(mac):
 
 # ── Credenciales del broker ──────────────────────────────────────────────────
 
+def ssh(script, stdin=None):
+    host, path = DEVICES_SSH.split(":", 1)
+    run = subprocess.run(["ssh", host, script.replace("FILE", shlex.quote(path))],
+                         input=stdin, capture_output=True, text=True)
+    if run.returncode:
+        die(f"devices.json en {host}: {run.stderr.strip() or run.returncode}")
+    return run.stdout
+
+
 def load_devices():
+    if DEVICES_SSH:
+        # Si el archivo existe y no se puede leer, falla: nunca se pisa a ciegas
+        text = ssh("if [ -e FILE ]; then cat FILE; fi")
+        return json.loads(text) if text.strip() else {}
     return json.loads(DEVICES.read_text()) if DEVICES.exists() else {}
 
 
 def save_devices(devices):
+    text = json.dumps(devices, indent=2, sort_keys=True) + "\n"
+    if DEVICES_SSH:
+        ssh("umask 077 && cat > FILE.tmp && mv FILE.tmp FILE", text)
+        return
     tmp = DEVICES.with_suffix(".json.tmp")
     with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-        json.dump(devices, f, indent=2, sort_keys=True)
-        f.write("\n")
+        f.write(text)
     os.replace(tmp, DEVICES)  # el broker nunca ve un archivo a medias
 
 

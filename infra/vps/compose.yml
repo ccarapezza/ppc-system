@@ -1,0 +1,204 @@
+# PPC en producción: todo el sistema en un VPS compartido (ver README.md).
+#
+# Lo maneja infra/vps/server.sh, que corre en el VPS. Los secretos y datos
+# viven fuera de este árbol, en PPC_HOME (/opt/ppc):
+#   .env          contraseñas y direcciones (sale de infra/vps/.env de la PC)
+#   certs/        certificado de las placas (MQTT y OTA), firmado por su CA
+#   cloudflared/  credencial y config del túnel
+#   data/         devices.json (hash de la credencial de cada placa)
+#
+# Hacia internet salen sólo:
+#   - el túnel de Cloudflare (conexión saliente): app. (portal) e iot. (OpenRemote)
+#   - 8883: MQTT con TLS de las placas (broker)
+#   - 8443: API DDI de hawkBit para las placas (ddi-proxy)
+# La administración (hawkBit, MQTT sin cifrar, OpenRemote directo) queda en
+# 127.0.0.1 y se usa por túnel SSH (infra/vps/admin.sh).
+#
+# No usa 80/443: el VPS tiene otros servicios detrás de su propio proxy.
+name: ppc
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+  networks: [ppc]
+
+services:
+  # ── OpenRemote 1.34 (mismas imágenes que se probaron en local) ─────────────
+  postgresql:
+    <<: *common
+    image: openremote/postgresql@sha256:1622df4e31a0492e40d44920592264e2400adf7295fa68c6a63135a5ce7ffaf7
+    shm_size: 128mb
+    mem_limit: 1g
+    environment:
+      # TimescaleDB se ajusta al crear la base: sin esto tomaría la RAM del VPS
+      TS_TUNE_MEMORY: 1GB
+      TS_TUNE_NUM_CPUS: "2"
+    volumes:
+      - postgresql-data:/var/lib/postgresql/data
+
+  keycloak:
+    <<: *common
+    image: openremote/keycloak@sha256:bd338cc9c9ce1e80e6e87317794e5fbbed80edaf3e302931d01f514637431ed2
+    # El heap de Keycloak es un porcentaje de este límite
+    mem_limit: 1280m
+    depends_on:
+      postgresql: { condition: service_healthy }
+    volumes:
+      - ../openremote/deployment:/deployment:ro
+    environment:
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${OR_ADMIN_PASSWORD:?falta OR_ADMIN_PASSWORD}
+      KC_HOSTNAME: https://${OR_HOSTNAME:?falta OR_HOSTNAME}/auth
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=60 -XX:InitialRAMPercentage=25
+
+  manager:
+    <<: *common
+    image: openremote/manager@sha256:60d1a35ccf75a8e171b1dcefe230c959e0521a4db6cc4e3fa2ec07dbd359feec
+    # La imagen reserva el 75 % del límite como heap (sin límite serían 9 GB):
+    # se baja para dejar lugar al resto de la JVM
+    mem_limit: 1536m
+    depends_on:
+      keycloak: { condition: service_healthy }
+    environment:
+      OR_ADMIN_PASSWORD: ${OR_ADMIN_PASSWORD}
+      OR_HOSTNAME: ${OR_HOSTNAME}
+      OR_WEBSERVER_ALLOWED_ORIGINS: ${PORTAL_URLS:?falta PORTAL_URLS}
+      OR_SSL_PORT: "-1"
+      OR_DEV_MODE: "false"
+      OR_METRICS_ENABLED: "false"
+      JAVA_OPTS_APPEND: -XX:InitialRAMPercentage=25 -XX:MaxRAMPercentage=65
+    volumes:
+      - manager-data:/storage
+      # Marca PPC (logo, colores, menú). El login de Keycloak también la lee.
+      - ../openremote/deployment/manager/app:/deployment/manager/app:ro
+
+  # HAProxy de OpenRemote: /auth a Keycloak, el resto al manager. El túnel
+  # llega acá; hacia afuera el certificado es el de Cloudflare, así que adentro
+  # alcanza el autofirmado (DOMAINNAME=localhost: no pide Let's Encrypt).
+  proxy:
+    <<: *common
+    image: openremote/proxy@sha256:38a5c565b6840826dcd4da86249ee29cc384f18e3caa15e70feedc6971fbeea0
+    mem_limit: 256m
+    depends_on:
+      manager: { condition: service_healthy }
+    environment:
+      DOMAINNAME: localhost
+    volumes:
+      - proxy-data:/deployment
+    ports:
+      - "127.0.0.1:9443:443" # administración por túnel SSH
+
+  # ── hawkBit: actualizaciones remotas ───────────────────────────────────────
+  hawkbit:
+    <<: *common
+    image: hawkbit/hawkbit-update-server@sha256:c78f25c2815682c1e4026f504faf1189ad7acba24cdf72468941260446966411
+    mem_limit: 1g
+    depends_on:
+      postgresql: { condition: service_healthy }
+    environment:
+      PROFILES: postgresql
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgresql:5432/hawkbit
+      SPRING_DATASOURCE_USERNAME: hawkbit
+      SPRING_DATASOURCE_PASSWORD: ${HAWKBIT_DB_PASSWORD:?falta HAWKBIT_DB_PASSWORD}
+      # El PostgreSQL de OpenRemote tiene 50 conexiones en total
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 8
+      JAVA_TOOL_OPTIONS: -Xmx512m
+      SPRING_APPLICATION_JSON: >-
+        {"hawkbit.security.user.admin.tenant":"DEFAULT",
+         "hawkbit.security.user.admin.password":"{noop}${HAWKBIT_ADMIN_PASSWORD:?falta HAWKBIT_ADMIN_PASSWORD}",
+         "hawkbit.security.user.admin.roles":"TENANT_ADMIN",
+         "hawkbit.server.ddi.security.authentication.targettoken.enabled":true,
+         "server.forward-headers-strategy":"framework",
+         "springdoc.swagger-ui.enabled":false}
+    volumes:
+      - hawkbit-artifacts:/app/artifactrepo
+    ports:
+      - "127.0.0.1:8090:8080" # API de gestión, por túnel SSH
+
+  # Consola web de hawkBit: sólo cuando hace falta (server.sh consola)
+  hawkbit-ui:
+    <<: *common
+    image: hawkbit/hawkbit-ui@sha256:672d5a06fbe3402797ffb06654e1c2e87198225f54726280b9d5a62a0566ba6a
+    profiles: [consola]
+    mem_limit: 700m
+    environment:
+      JAVA_TOOL_OPTIONS: -Xmx384m
+      SPRING_APPLICATION_JSON: '{"hawkbit.server.mgmtUrl":"http://hawkbit:8080"}'
+    depends_on: [hawkbit]
+    ports:
+      - "127.0.0.1:8088:8088"
+
+  # Lo único de hawkBit que ve internet: el API DDI de las placas, con TLS
+  ddi-proxy:
+    <<: *common
+    image: nginx@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+    mem_limit: 64m
+    depends_on: [hawkbit]
+    # El directorio, no el archivo: deploy.sh reemplaza nginx.conf entero y un
+    # archivo montado suelto seguiría mostrando el viejo
+    command: ["nginx", "-c", "/etc/nginx/ppc/nginx.conf", "-g", "daemon off;"]
+    volumes:
+      - ../hawkbit:/etc/nginx/ppc:ro
+      - ${PPC_HOME:?falta PPC_HOME}/certs:/etc/nginx/certs:ro
+    ports:
+      - "8443:8443"
+
+  # ── PPC ───────────────────────────────────────────────────────────────────
+  broker:
+    <<: *common
+    build: ../../ppc-backend
+    image: ppc/broker
+    mem_limit: 256m
+    environment:
+      MQTT_TLS_PORT: "8883"
+      MQTT_TLS_CERT: /certs/server.pem
+      MQTT_TLS_KEY: /certs/server.key
+      MQTT_DEVICES_FILE: /data/devices.json
+      # Sin cifrar: para el MQTT Agent de OpenRemote, dentro de la red de PPC
+      MQTT_PORT: "1883"
+      MQTT_BIND: 0.0.0.0
+      MQTT_ADMIN_USER: ${MQTT_ADMIN_USER:?falta MQTT_ADMIN_USER}
+      MQTT_ADMIN_PASSWORD: ${MQTT_ADMIN_PASSWORD:?falta MQTT_ADMIN_PASSWORD}
+    volumes:
+      - ${PPC_HOME}/certs:/certs:ro
+      # El directorio, no el archivo: board.py lo reemplaza entero
+      - ${PPC_HOME}/data:/data:ro
+    ports:
+      - "8883:8883"
+      - "127.0.0.1:1883:1883" # MQTT Explorer por túnel SSH
+
+  portal:
+    <<: *common
+    build:
+      context: ../../ppc-web-portal
+      args:
+        NEXT_PUBLIC_OIDC_AUTHORITY: https://${OR_HOSTNAME}/auth/realms/ppc
+        NEXT_PUBLIC_OR_API_URL: https://${OR_HOSTNAME}/api/ppc
+    image: ppc/portal
+    mem_limit: 384m
+    environment:
+      OR_URL: https://${OR_HOSTNAME}
+      OR_LINKER_CLIENT_ID: ${OR_LINKER_CLIENT_ID:-ppc-linker}
+      OR_LINKER_CLIENT_SECRET: ${OR_LINKER_CLIENT_SECRET:-}
+
+  # Publica app. e iot. sin abrir puertos (conexión saliente a Cloudflare)
+  cloudflared:
+    <<: *common
+    image: cloudflare/cloudflared:2026.3.0
+    profiles: [tunel]
+    mem_limit: 128m
+    user: "1000:1000"
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      - ${PPC_HOME}/cloudflared:/etc/cloudflared:ro
+    depends_on: [portal, proxy]
+
+volumes:
+  postgresql-data:
+  manager-data:
+  proxy-data:
+  hawkbit-artifacts:
+
+networks:
+  ppc:
