@@ -74,8 +74,10 @@ void PpcApplication::addModule(Module* module) {
 }
 
 void PpcApplication::start() {
-    // MQTT subscription: base routing + module delegation
-    mqttClient.subscribe(("devices/" + _deviceId + "/+").c_str(),
+    // MQTT subscription: base routing + module delegation.
+    // Sólo los temas que la placa atiende: con "devices/<id>/+" recibía de
+    // vuelta todo lo que ella misma publica (info, presence, link_code).
+    std::function<void(String, String)> onMessage =
         [this](String topic, String message) {
             ::logger.logf_P(LOG_INFO, PSTR("MQTT: %s -> %s"), topic.c_str(), message.c_str());
             int lastSlash = topic.lastIndexOf('/');
@@ -85,23 +87,13 @@ void PpcApplication::start() {
             if (action == "request_info") {
                 mqttClient.publishDeviceInfo();
             }
-            else if (action == "link") {
-                JsonDocument doc;
-                if (deserializeJson(doc, message) == DeserializationError::Ok) {
-                    if (doc["linked"] == true) {
-                        ::logger.logf_P(LOG_INFO, PSTR("Device linked to user: %s"),
-                                      doc["user_id"].as<String>().c_str());
-                    }
-                }
-            }
-            else if (action == "unlink") {
-                ::logger.logf_P(LOG_INFO, PSTR("Device unlinked from user"));
-            }
             else {
                 // Delegate to modules (e.g. "control" -> TimerMqttAdapter)
                 runtime.handleMqttMessage(topic, message);
             }
-        });
+        };
+    mqttClient.subscribe(("devices/" + _deviceId + "/control").c_str(), onMessage);
+    mqttClient.subscribe(("devices/" + _deviceId + "/request_info").c_str(), onMessage);
 
     // Device info callback: delegate to modules or publish basic info
     mqttClient.setDeviceInfoCallback([this]() {

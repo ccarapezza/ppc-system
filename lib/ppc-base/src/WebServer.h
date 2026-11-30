@@ -19,7 +19,7 @@ void setDeviceSpaRoutes(const char** routes, int count);
 void startServer(PpcConnection *ppcConnection);
 
 // Alguien está usando la página de la placa: hay un celular conectado a su
-// Wi-Fi propio, o hubo un pedido en los últimos 2 minutos. La página pide
+// Wi-Fi propio, o hubo un pedido en los últimos 30 segundos (PPC_LOCAL_WEB_HOLD_MS). La página pide
 // varios archivos a la vez y necesita la memoria que ocupa la nube (TLS).
 bool localWebInUse();
 void loopServer();

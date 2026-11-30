@@ -28,9 +28,16 @@ AsyncWebServer server(80);
 static bool localRequestSeen = false;
 static uint32_t lastLocalRequestMs = 0;
 
+// Cuánto se considera "en uso" la página después del último pedido. Las
+// páginas que muestran datos consultan cada pocos segundos, así que con 30 s
+// alcanza; con 2 minutos la placa quedaba sin nube mucho después de cerrarla.
+#ifndef PPC_LOCAL_WEB_HOLD_MS
+#define PPC_LOCAL_WEB_HOLD_MS 30000UL
+#endif
+
 bool localWebInUse() {
     if (WiFi.softAPgetStationNum() > 0) return true;
-    return localRequestSeen && millis() - lastLocalRequestMs < 120000UL;
+    return localRequestSeen && millis() - lastLocalRequestMs < PPC_LOCAL_WEB_HOLD_MS;
 }
 
 boolean isIp(String str) {

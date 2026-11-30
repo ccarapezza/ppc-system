@@ -128,7 +128,7 @@ void MqttClient::publish(const char* topic, const char* payload) {
 
 void MqttClient::subscribe(const char* topic, std::function<void(String, String)> callback) {
     messageCallback = callback;
-    subscriptionTopic = String(topic);
+    subscriptionTopics.push_back(String(topic));
     if (mqttClient.connected()) {
         mqttClient.subscribe(topic);
     }
@@ -177,7 +177,13 @@ void MqttClient::attemptConnect() {
         resubscribeTopics();
         setupAckSubscription();
         publishDevicePresence();
-        generateAndPublishLinkCode();
+        // El código no cambia por reconectar (la nube se pausa y se retoma
+        // seguido mientras se usa la página de la placa): sólo si no hay o venció
+        if (currentLinkCode.isEmpty() || millis() - lastCodeGenTime >= CODE_ROTATION_INTERVAL) {
+            generateAndPublishLinkCode();
+        } else {
+            publishLinkCode();
+        }
     } else {
         int errorState = mqttClient.state();
         char tlsError[64] = "";
@@ -190,9 +196,8 @@ void MqttClient::attemptConnect() {
 }
 
 void MqttClient::resubscribeTopics() {
-    if (!subscriptionTopic.isEmpty() && mqttClient.connected()) {
-        mqttClient.subscribe(subscriptionTopic.c_str());
-    }
+    if (!mqttClient.connected()) return;
+    for (const String& topic : subscriptionTopics) mqttClient.subscribe(topic.c_str());
 }
 
 void MqttClient::publishDevicePresence() {
@@ -326,7 +331,10 @@ void MqttClient::generateAndPublishLinkCode() {
     previousLinkCode = currentLinkCode;
     currentLinkCode = generateLinkCode();
     lastCodeGenTime = millis();
+    publishLinkCode();
+}
 
+void MqttClient::publishLinkCode() {
     if (mqttClient.connected() && !deviceId.isEmpty()) {
         String topic = "devices/" + deviceId + "/link_code";
         // "previous" da margen a quien leyó el código justo antes de rotar.

@@ -5,6 +5,7 @@
 #include <WiFiClientSecure.h>
 #include <functional>
 #include <memory>
+#include <vector>
 #include <Arduino.h>
 #include "PpcConnection.h"
 
@@ -31,6 +32,7 @@ public:
     // Set the device type reported in presence messages (e.g. "timer", "thermo")
     void setDeviceType(const String& type);
     void publish(const char* topic, const char* payload);
+    // Se puede llamar varias veces: suma el tema. El callback es uno solo.
     void subscribe(const char* topic, std::function<void(String topic, String message)> callback);
     bool isConnected() { return mqttClient.connected(); }
     int getState() { return mqttClient.state(); }
@@ -58,7 +60,7 @@ private:
     PpcConnection* ppcConnection;
 
     std::function<void(String, String)> messageCallback;
-    String subscriptionTopic;
+    std::vector<String> subscriptionTopics;
 
     bool linkedToUser = false;
     String linkedUserId = "";
@@ -88,6 +90,7 @@ private:
     unsigned long lastCodeGenTime = 0;
     static const unsigned long CODE_ROTATION_INTERVAL = 300000; // 5 minutos
     void generateAndPublishLinkCode();
+    void publishLinkCode();
     String generateLinkCode();
 };
 
