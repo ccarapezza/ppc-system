@@ -28,6 +28,14 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
     if (isOwnDevice) requestDeviceInfo(device.device_id);
   }, [device.device_id, isOwnDevice, requestDeviceInfo]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const pendingOutputIds = new Set(
     (deviceInfo?.digitalOutputs ?? [])
       .filter((o) => pendingOutputs.has(pendingKey(device.device_id, o.id)))
@@ -40,7 +48,7 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
 
   const formatTime = (timeString: string) => {
     try {
-      return new Date(timeString).toLocaleString('es-ES');
+      return new Date(timeString).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
     } catch {
       return timeString;
     }
@@ -48,22 +56,15 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
 
   if (!isOwnDevice) {
     return (
-      <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-        <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4">
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="text-xl font-bold">Acceso Denegado</h2>
-            <button onClick={onClose} className="text-gray-500 hover:text-gray-700">
-              ✕
-            </button>
-          </div>
-          <p className="text-gray-600">
-            No tienes permisos para ver los detalles de este dispositivo.
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="dialog-backdrop absolute inset-0 bg-ink/55" onClick={onClose} aria-hidden />
+        <div role="dialog" aria-modal="true" aria-labelledby="detail-denied" className="dialog-panel relative w-full max-w-md rounded-2xl bg-white p-6">
+          <h2 id="detail-denied" className="display text-[24px]">Esta placa no es tuya</h2>
+          <p className="mt-2 text-ink-soft">
+            Está vinculada a otra cuenta, así que no podés ver sus datos.
           </p>
-          <div className="mt-4 flex justify-end">
-            <button
-              onClick={onClose}
-              className="px-4 py-2 bg-gray-500 text-white rounded hover:bg-gray-600"
-            >
+          <div className="mt-6 flex justify-end">
+            <button onClick={onClose} className="btn btn-secondary">
               Cerrar
             </button>
           </div>
@@ -73,24 +74,34 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+      <div className="dialog-backdrop absolute inset-0 bg-ink/55" onClick={onClose} aria-hidden />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="detail-title"
+        className="dialog-panel relative max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white"
+      >
         {/* Header */}
-        <div className="sticky top-0 bg-white border-b px-6 py-4 flex justify-between items-center">
-          <div>
-            <h2 className="text-2xl font-bold text-gray-900">{device.device_name}</h2>
-            <p className="text-sm text-gray-500">ID: {device.device_id}</p>
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-line bg-white/95 px-6 py-4 backdrop-blur">
+          <div className="min-w-0">
+            <h2 id="detail-title" className="display truncate text-[26px]">{device.device_name}</h2>
+            <p className="mt-0.5 font-mono text-[13px] text-ink-soft">{device.device_id}</p>
           </div>
-          <div className="flex items-center space-x-4">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               onClick={() => requestDeviceInfo(device.device_id)}
-              className="px-3 py-1 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 text-sm"
+              className="btn btn-secondary btn-sm"
               disabled={isLoading}
             >
-              {isLoading ? 'Actualizando...' : 'Actualizar'}
+              {isLoading ? 'Actualizando…' : 'Actualizar'}
             </button>
-            <button onClick={onClose} className="text-gray-500 hover:text-gray-700 text-2xl">
-              ✕
+            <button
+              onClick={onClose}
+              aria-label="Cerrar"
+              className="btn btn-sm w-9 px-0 text-xl leading-none text-ink-soft hover:text-ink"
+            >
+              ×
             </button>
           </div>
         </div>
@@ -99,38 +110,35 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
         <div className="p-6">
           {isLoading ? (
             <div className="flex items-center justify-center py-12">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-              <span className="ml-2 text-gray-600">Cargando información del dispositivo...</span>
+              <div className="h-7 w-7 animate-spin rounded-full border-2 border-line border-t-cobalt"></div>
+              <span className="ml-3 text-ink-soft">Leyendo la placa…</span>
             </div>
           ) : !deviceInfo ? (
             <div className="text-center py-12">
-              <div className="text-gray-400 text-6xl mb-4">⚠️</div>
-              <p className="text-gray-600">
-                No se pudo obtener la información del dispositivo.
+              <p className="text-ink-soft">
+                No se pudo leer la placa.
               </p>
               <button
                 onClick={() => requestDeviceInfo(device.device_id)}
-                className="mt-4 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+                className="btn btn-primary mt-4"
               >
                 Reintentar
               </button>
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="space-y-4">
               {error && (
-                <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg px-4 py-3 text-sm">
+                <div role="alert" className="rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-[15px] text-danger">
                   {error}
                 </div>
               )}
 
               {/* Device Time — shown for all device types */}
               {deviceInfo.time && (
-                <div className="bg-gray-50 rounded-lg p-4">
-                  <h3 className="text-lg font-semibold mb-2 flex items-center">
-                    🕐 Hora del Dispositivo
-                  </h3>
-                  <p className="text-xl font-mono">{formatTime(deviceInfo.time.time)}</p>
-                </div>
+                <section className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-line px-5 py-4">
+                  <h3 className="text-[17px] font-semibold">Hora de la placa</h3>
+                  <p className="font-mono text-[18px] tabular-nums">{formatTime(deviceInfo.time.time)}</p>
+                </section>
               )}
 
               {/* Module panels — composable por tipo de dispositivo */}
@@ -161,31 +169,30 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
               )}
 
               {/* Device Status Summary — shown for all device types */}
-              <div className="bg-gray-50 rounded-lg p-4">
-                <h3 className="text-lg font-semibold mb-4 flex items-center">
-                  📊 Estado del Dispositivo
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-sm">
-                  <div className="bg-white rounded p-3">
-                    <div className="font-medium text-gray-700">Estado</div>
-                    <div className={`font-bold ${device.is_online ? 'text-green-600' : 'text-red-600'}`}>
-                      {device.is_online ? 'Conectado' : 'Desconectado'}
-                    </div>
+              <section className="rounded-xl border border-line p-5">
+                <h3 className="mb-4 text-[17px] font-semibold">Estado de la placa</h3>
+                <dl className="grid gap-x-6 gap-y-4 text-[15px] sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <dt className="text-[13px] text-ink-soft">Conexión</dt>
+                    <dd className="mt-0.5 flex items-center gap-2 font-semibold">
+                      <span className={`size-2.5 rounded-full ${device.is_online ? 'bg-online' : 'bg-ink/25'}`} aria-hidden />
+                      {device.is_online ? 'En línea' : 'Sin conexión'}
+                    </dd>
                   </div>
-                  <div className="bg-white rounded p-3">
-                    <div className="font-medium text-gray-700">Tipo</div>
-                    <div className="font-mono text-gray-900 capitalize">{device.device_type}</div>
+                  <div>
+                    <dt className="text-[13px] text-ink-soft">Tipo</dt>
+                    <dd className="mt-0.5 font-mono capitalize">{device.device_type}</dd>
                   </div>
-                  <div className="bg-white rounded p-3">
-                    <div className="font-medium text-gray-700">Última conexión</div>
-                    <div className="font-mono text-gray-900">{formatTime(device.last_seen)}</div>
+                  <div>
+                    <dt className="text-[13px] text-ink-soft">Última señal</dt>
+                    <dd className="mt-0.5 tabular-nums">{formatTime(device.last_seen)}</dd>
                   </div>
-                  <div className="bg-white rounded p-3">
-                    <div className="font-medium text-gray-700">Primera detección</div>
-                    <div className="font-mono text-gray-900">{formatTime(device.first_seen)}</div>
+                  <div>
+                    <dt className="text-[13px] text-ink-soft">Registrada</dt>
+                    <dd className="mt-0.5 tabular-nums">{formatTime(device.first_seen)}</dd>
                   </div>
-                </div>
-              </div>
+                </dl>
+              </section>
             </div>
           )}
         </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import type { DigitalOutput, Alarm } from '@/types/mqtt';
+import { Panel } from './Panel';
 
 interface TimerPanelProps {
   digitalOutputs?: DigitalOutput[];
@@ -15,109 +16,71 @@ const formatAlarmTime = (hour: number, minute: number) => {
 };
 
 export const TimerPanel: React.FC<TimerPanelProps> = ({ digitalOutputs, alarms, pendingOutputIds, onOutputToggle }) => {
+  const onCount = digitalOutputs?.filter((o) => o.state).length ?? 0;
+
   return (
     <>
-      {/* Digital Outputs */}
       {digitalOutputs && digitalOutputs.length > 0 && (
-        <div className="bg-gray-50 rounded-lg p-4">
-          <h3 className="text-lg font-semibold mb-4 flex items-center">
-            Salidas Digitales
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <Panel title="Salidas" aside={`${onCount} de ${digitalOutputs.length} encendidas`}>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {digitalOutputs.map((output) => {
               const pending = pendingOutputIds?.has(output.id) ?? false;
               return (
-              <div
-                key={output.id}
-                className="bg-white rounded-lg border p-4 flex items-center justify-between"
-              >
-                <div>
-                  <div className="font-medium">Salida {output.id}</div>
-                  {output.pin !== undefined && (
-                    <div className="text-sm text-gray-500">Pin {output.pin}</div>
-                  )}
-                </div>
-                <div className="flex items-center space-x-2">
-                  <span
-                    className={`px-2 py-1 rounded text-xs font-medium ${
-                      output.state
-                        ? 'bg-green-100 text-green-800'
-                        : 'bg-red-100 text-red-800'
-                    }`}
-                  >
-                    {output.state ? 'ON' : 'OFF'}
+                <button
+                  key={output.id}
+                  type="button"
+                  role="switch"
+                  aria-checked={output.state}
+                  aria-busy={pending}
+                  disabled={pending}
+                  onClick={() => onOutputToggle(output.id, output.state)}
+                  className="flex min-h-[60px] items-center justify-between gap-3 rounded-lg border border-line px-4 py-3 text-left transition-[border-color,transform] duration-150 hover:border-ink/30 active:scale-[0.98] disabled:cursor-wait"
+                >
+                  <span className="min-w-0">
+                    <span className="block font-semibold">Salida {output.id}</span>
+                    <span className="block text-[13px] text-ink-soft">
+                      {pending ? 'Enviando…' : output.state ? 'Encendida' : 'Apagada'}
+                      {output.pin !== undefined && ` · pin ${output.pin}`}
+                    </span>
                   </span>
-                  <button
-                    onClick={() => onOutputToggle(output.id, output.state)}
-                    disabled={pending}
-                    aria-busy={pending}
-                    className={`min-w-24 px-3 py-1 rounded text-sm font-medium transition-colors disabled:cursor-wait ${
-                      pending
-                        ? 'bg-gray-300 text-gray-700'
-                        : output.state
-                          ? 'bg-red-600 text-white hover:bg-red-700'
-                          : 'bg-green-600 text-white hover:bg-green-700'
-                    }`}
+                  <span
+                    aria-hidden
+                    className={`relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200 ${
+                      output.state ? 'bg-online' : 'bg-ink/20'
+                    } ${pending ? 'animate-pulse' : ''}`}
                   >
-                    {pending ? 'Enviando…' : output.state ? 'Apagar' : 'Encender'}
-                  </button>
-                </div>
-              </div>
+                    <span
+                      className={`absolute top-1 left-1 size-5 rounded-full bg-white shadow-sm transition-transform duration-200 ease-out ${
+                        output.state ? 'translate-x-5' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
               );
             })}
           </div>
-        </div>
+        </Panel>
       )}
 
-      {/* Alarms */}
       {alarms && alarms.length > 0 && (
-        <div className="bg-gray-50 rounded-lg p-4">
-          <h3 className="text-lg font-semibold mb-4 flex items-center">
-            Alarmas Programadas
-          </h3>
-          <div className="space-y-3">
+        <Panel title="Horarios programados">
+          <ul className="divide-y divide-line">
             {alarms.map((alarm) => (
-              <div
-                key={alarm.id}
-                className="bg-white rounded-lg border p-4 flex items-center justify-between"
-              >
-                <div className="flex items-center space-x-4">
-                  <div className="text-lg font-mono font-bold">
-                    {formatAlarmTime(alarm.hour, alarm.minute)}
-                  </div>
-                  <div>
-                    <div className="font-medium">
-                      Canal {alarm.channel} - {alarm.action}
-                    </div>
-                    {alarm.description && (
-                      <div className="text-sm text-gray-500">{alarm.description}</div>
-                    )}
-                  </div>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <span
-                    className={`px-2 py-1 rounded text-xs font-medium ${
-                      alarm.enabled
-                        ? 'bg-green-100 text-green-800'
-                        : 'bg-gray-100 text-gray-800'
-                    }`}
-                  >
-                    {alarm.enabled ? 'Activa' : 'Inactiva'}
+              <li key={alarm.id} className={`flex items-center gap-4 py-3 first:pt-0 last:pb-0 ${alarm.enabled ? '' : 'opacity-55'}`}>
+                <span className="w-[4.5ch] shrink-0 font-mono text-[20px] font-bold tabular-nums">
+                  {formatAlarmTime(alarm.hour, alarm.minute)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">
+                    {alarm.action === 'ON' ? 'Enciende' : 'Apaga'} el canal {alarm.channel}
                   </span>
-                  <span
-                    className={`px-2 py-1 rounded text-xs font-medium ${
-                      alarm.action === 'ON'
-                        ? 'bg-blue-100 text-blue-800'
-                        : 'bg-orange-100 text-orange-800'
-                    }`}
-                  >
-                    {alarm.action}
-                  </span>
-                </div>
-              </div>
+                  {alarm.description && <span className="block truncate text-[13px] text-ink-soft">{alarm.description}</span>}
+                </span>
+                <span className="shrink-0 text-[13px] text-ink-soft">{alarm.enabled ? 'Activo' : 'Pausado'}</span>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </Panel>
       )}
     </>
   );

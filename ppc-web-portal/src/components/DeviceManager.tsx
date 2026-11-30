@@ -2,361 +2,347 @@
 
 import { useDevices } from '@/contexts/DeviceContext';
 import { useAuth } from 'react-oidc-context';
-import { useState } from 'react';
-import type { Device, DeviceType } from '@/types/mqtt';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import type { Device, DeviceInfo, DeviceType } from '@/types/mqtt';
 import { DeviceDetail } from './DeviceDetail';
+import { LinkDialog } from './LinkDialog';
 
-const deviceTypeBadge: Record<DeviceType, { label: string; className: string }> = {
-  base: { label: 'Base', className: 'bg-gray-100 text-gray-800' },
-  timer: { label: 'Timer', className: 'bg-purple-100 text-purple-800' },
-  thm: { label: 'THM', className: 'bg-teal-100 text-teal-800' },
-  temp: { label: 'Temp', className: 'bg-orange-100 text-orange-800' },
-  full: { label: 'Full', className: 'bg-indigo-100 text-indigo-800' },
-  board: { label: 'Board', className: 'bg-emerald-100 text-emerald-800' },
+const deviceTypeLabel: Record<DeviceType, string> = {
+  base: 'Base',
+  timer: 'Timer',
+  thm: 'THM',
+  temp: 'Temp',
+  full: 'Full',
+  board: 'Board',
 };
+
+const relativeTime = new Intl.RelativeTimeFormat('es', { numeric: 'auto' });
+
+// "hace 3 minutos", "ayer"… para la última señal de la placa
+function sinceLabel(dateString: string): string {
+  const time = new Date(dateString).getTime();
+  if (!Number.isFinite(time)) return '—';
+  const seconds = Math.round((time - Date.now()) / 1000);
+  const abs = Math.abs(seconds);
+  if (abs < 45) return 'hace instantes';
+  if (abs < 3600) return relativeTime.format(Math.round(seconds / 60), 'minute');
+  if (abs < 86400) return relativeTime.format(Math.round(seconds / 3600), 'hour');
+  return relativeTime.format(Math.round(seconds / 86400), 'day');
+}
+
+function OnlineDot({ online }: { online: boolean }) {
+  return (
+    <span className="relative flex size-2.5" aria-hidden>
+      {online && <span className="absolute inset-0 animate-ping rounded-full bg-online opacity-40 motion-reduce:hidden" />}
+      <span className={`relative size-2.5 rounded-full ${online ? 'bg-online' : 'bg-ink/25'}`} />
+    </span>
+  );
+}
+
+const fmt = (digits: number) =>
+  new Intl.NumberFormat('es-AR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const fmt0 = fmt(0);
+const fmt1 = fmt(1);
+const fmt2 = fmt(2);
+
+type Reading = { label: string; value?: number; unit: string; format: Intl.NumberFormat };
+
+// Lecturas que tiene sentido mostrar según el tipo de placa
+function readingsFor(type: DeviceType, info?: DeviceInfo): Reading[] {
+  if (!info) return [];
+  if (type === 'thm' || type === 'board' || type === 'full') {
+    return [
+      { label: 'Temperatura', value: info.temperature, unit: '°C', format: fmt1 },
+      { label: 'Humedad', value: info.humidity, unit: '%', format: fmt0 },
+      { label: 'VPD', value: info.vpd, unit: 'kPa', format: fmt2 },
+    ];
+  }
+  if (type === 'temp') {
+    return [{ label: 'Temperatura', value: info.temp_temperature ?? info.temperature, unit: '°C', format: fmt1 }];
+  }
+  return [];
+}
+
+function Readings({ device, info }: { device: Device; info?: DeviceInfo }) {
+  const readings = readingsFor(device.device_type, info);
+  const outputs = info?.digitalOutputs ?? [];
+  const sensorFailed = info?.sensorOk === false || info?.temp_sensorOk === false;
+  if (readings.length === 0 && outputs.length === 0) return null;
+  const dim = device.is_online ? '' : 'opacity-50';
+
+  return (
+    <div className="mt-5 space-y-4 border-t border-line pt-4">
+      {readings.length > 0 &&
+        (sensorFailed ? (
+          <p className="text-[14px] text-danger">El sensor no está dando lecturas.</p>
+        ) : (
+          <dl className={`grid grid-cols-3 gap-3 ${dim}`}>
+            {readings.map((r) => (
+              <div key={r.label} className="min-w-0">
+                <dt className="text-[13px] text-ink-soft">{r.label}</dt>
+                <dd className="mt-0.5 whitespace-nowrap text-[24px] font-semibold leading-none tabular-nums" style={{ fontVariationSettings: '"wdth" 108' }}>
+                  {r.value === undefined ? '—' : r.format.format(r.value)}
+                  <span className="ml-1 text-[13px] font-medium text-ink-soft">{r.unit}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ))}
+      {outputs.length > 0 && (
+        <div className={`flex items-center gap-3 ${dim}`}>
+          <span className="text-[13px] text-ink-soft">Salidas</span>
+          <span className="flex gap-1" aria-hidden>
+            {outputs.map((o) => (
+              <span
+                key={o.id}
+                className={`size-3 rounded-[3px] ${o.state ? 'bg-online' : 'border-[1.5px] border-ink/25'}`}
+              />
+            ))}
+          </span>
+          <span className="text-[13px] text-ink-soft">
+            {outputs.filter((o) => o.state).length} de {outputs.length} encendidas
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface DeviceCardProps {
   device: Device;
-  onLink: (deviceId: string) => void;
+  info?: DeviceInfo;
+  isOwnDevice: boolean;
   onUnlink: (deviceId: string) => Promise<unknown>;
-  onViewDetails: (device: Device) => void;
-  currentUserId?: string;
+  onOpen: (device: Device) => void;
 }
 
-const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLink, onUnlink, onViewDetails, currentUserId }) => {
-  const [isLoading, setIsLoading] = useState(false);
-  
-  const isOwnDevice = device.user_id === currentUserId;
-  const canLink = !device.linked && device.is_online;
+const DeviceCard: React.FC<DeviceCardProps> = ({ device, info, isOwnDevice, onUnlink, onOpen }) => {
+  const [isUnlinking, setIsUnlinking] = useState(false);
   const canUnlink = device.linked && isOwnDevice;
-
-  const handleLink = async () => {
-    setIsLoading(true);
-    try {
-      await onLink(device.device_id);
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
   const handleUnlink = async () => {
     if (!window.confirm(`¿Desvincular "${device.device_name}" de tu cuenta? Para volver a verla vas a necesitar el código de la placa.`)) return;
-    setIsLoading(true);
+    setIsUnlinking(true);
     try {
       await onUnlink(device.device_id);
     } finally {
-      setIsLoading(false);
+      setIsUnlinking(false);
     }
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleString('es-ES');
-  };
-
   return (
-    <div className="bg-white rounded-lg shadow-md p-6 border">
-      <div className="flex justify-between items-start mb-4">
-        <div>
-          <h3 className="text-lg font-semibold text-gray-900">
+    <article className="flex flex-col rounded-2xl border border-line bg-white p-5 transition-[border-color] duration-150 hover:border-ink/25">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate text-[18px] font-semibold" title={device.device_name}>
             {device.device_name}
           </h3>
-          <p className="text-sm text-gray-500">ID: {device.device_id}</p>
+          <p className="mt-0.5 truncate font-mono text-[13px] text-ink-soft">{device.device_id}</p>
         </div>
-        <div className="flex items-center space-x-2">
-          {/* Device type badge */}
-          {(() => {
-            const badge = deviceTypeBadge[device.device_type as DeviceType] || deviceTypeBadge.base;
-            return (
-              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${badge.className}`}>
-                {badge.label}
-              </span>
-            );
-          })()}
-          <span
-            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-              device.is_online
-                ? 'bg-green-100 text-green-800'
-                : 'bg-red-100 text-red-800'
-            }`}
-          >
-            {device.is_online ? 'Online' : 'Offline'}
-          </span>
-          {device.linked && (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-              Vinculado
-            </span>
-          )}
-        </div>
+        <span className="shrink-0 rounded-md border border-line px-2 py-0.5 font-mono text-[12px] text-ink-soft">
+          {deviceTypeLabel[device.device_type as DeviceType] ?? deviceTypeLabel.base}
+        </span>
       </div>
 
-      <div className="space-y-2 text-sm text-gray-600 mb-4">
-        <p>
-          <span className="font-medium">Última conexión:</span>{' '}
-          {formatDate(device.last_seen)}
-        </p>
-        <p>
-          <span className="font-medium">Primera detección:</span>{' '}
-          {formatDate(device.first_seen)}
-        </p>
-        {device.linked_at && (
-          <p>
-            <span className="font-medium">Vinculado el:</span>{' '}
-            {formatDate(device.linked_at)}
-          </p>
-        )}
-        {device.user_id && !isOwnDevice && (
-          <p>
-            <span className="font-medium">Propietario:</span> Otro usuario
-          </p>
-        )}
+      <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px]">
+        <OnlineDot online={device.is_online} />
+        <span className="font-medium">{device.is_online ? 'En línea' : 'Sin conexión'}</span>
+        <span className="text-ink-soft">
+          {device.is_online ? 'Última señal' : 'Se vio por última vez'} {sinceLabel(device.last_seen)}
+        </span>
       </div>
 
-      <div className="flex space-x-2">
+      {device.user_id && !isOwnDevice && (
+        <p className="mt-2 text-[14px] text-ink-soft">Vinculada a otra cuenta</p>
+      )}
+
+      {isOwnDevice && <Readings device={device} info={info} />}
+
+      <div className="mt-auto flex gap-2 pt-5">
         {isOwnDevice && (
-          <button
-            onClick={() => onViewDetails(device)}
-            className="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700 transition-colors text-sm"
-          >
-            Ver Detalles
+          <button onClick={() => onOpen(device)} className="btn btn-primary btn-sm flex-1">
+            Abrir
           </button>
         )}
-        
-        {canLink && (
-          <button
-            onClick={handleLink}
-            disabled={isLoading}
-            className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            {isLoading ? 'Vinculando...' : 'Vincular'}
-          </button>
-        )}
-        
         {canUnlink && (
-          <button
-            onClick={handleUnlink}
-            disabled={isLoading}
-            className="flex-1 bg-red-600 text-white px-4 py-2 rounded-md hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            {isLoading ? 'Desvinculando...' : 'Desvincular'}
+          <button onClick={handleUnlink} disabled={isUnlinking} className="btn btn-danger btn-sm">
+            {isUnlinking ? 'Desvinculando…' : 'Desvincular'}
           </button>
-        )}
-        
-        {!canLink && !canUnlink && device.is_online && !isOwnDevice && (
-          <div className="flex-1 bg-gray-100 text-gray-500 px-4 py-2 rounded-md text-center">
-            No disponible
-          </div>
-        )}
-        
-        {!device.is_online && (
-          <div className="flex-1 bg-gray-100 text-gray-500 px-4 py-2 rounded-md text-center">
-            Dispositivo desconectado
-          </div>
         )}
       </div>
-    </div>
+    </article>
   );
 };
 
+function CardSkeleton() {
+  return (
+    <div className="rounded-2xl border border-line bg-white p-5" aria-hidden>
+      <div className="h-5 w-2/5 animate-pulse rounded bg-mist" />
+      <div className="mt-2 h-4 w-1/3 animate-pulse rounded bg-mist" />
+      <div className="mt-5 h-4 w-3/5 animate-pulse rounded bg-mist" />
+      <div className="mt-6 h-9 w-full animate-pulse rounded-lg bg-mist" />
+    </div>
+  );
+}
+
+const EMPTY_STEPS = [
+  <>Enchufá la placa y, desde su red <span className="whitespace-nowrap font-semibold">PPC-AP_</span>, conectala a tu Wi‑Fi.</>,
+  <>En la página de la placa abrí <b className="font-semibold">Vincular</b> y anotá el código.</>,
+  <>Tocá <b className="font-semibold">Vincular placa</b> y escribilo acá.</>,
+];
+
+function EmptyState({ onLink }: { onLink: () => void }) {
+  return (
+    <div className="grid items-center gap-8 overflow-hidden rounded-2xl border border-line bg-white p-6 md:grid-cols-2 md:p-10">
+      {/* eslint-disable-next-line @next/next/no-img-element -- WebP ya optimizado a mano */}
+      <img src="/placa-ppc-recorte.webp" alt="" width={640} height={450} className="mx-auto w-full max-w-[420px]" />
+      <div>
+        <h2 className="display text-[clamp(1.6rem,2.6vw,2.1rem)]">Todavía no vinculaste ninguna placa</h2>
+        <ol className="mt-5 space-y-3">
+          {EMPTY_STEPS.map((step, i) => (
+            <li key={i} className="flex gap-3 text-[15px] leading-relaxed">
+              <span
+                className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-pad font-mono text-[12px] font-bold"
+                aria-hidden
+              >
+                {i + 1}
+              </span>
+              <span>{step}</span>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-7 flex flex-wrap items-center gap-4">
+          <button onClick={onLink} className="btn btn-primary">
+            Vincular placa
+          </button>
+          <Link href="/#vincular" className="text-sm font-semibold text-cobalt underline-offset-4 hover:underline">
+            Ver los pasos con detalle
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const DeviceManager: React.FC = () => {
   const auth = useAuth();
+  const router = useRouter();
   const userId = auth.user?.profile.sub;
-  const { devices, isConnected, error, linkDeviceByCode, unlinkDevice } = useDevices();
+  const { devices, deviceInfos, isConnected, error, unlinkDevice } = useDevices();
   // Se guarda el id y no el objeto, para mostrar siempre los datos más nuevos
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
   const selectedDevice = devices.find((d) => d.device_id === selectedDeviceId) ?? null;
-  const [showLinkModal, setShowLinkModal] = useState(false);
-  const [linkCode, setLinkCode] = useState('');
-  const [linkLoading, setLinkLoading] = useState(false);
-  const [linkError, setLinkError] = useState<string | null>(null);
+  const [showLinkDialog, setShowLinkDialog] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const handleViewDetails = (device: Device) => {
-    setSelectedDeviceId(device.device_id);
-  };
+  // Sin sesión, la página de entrada es la landing
+  useEffect(() => {
+    if (!auth.isLoading && !auth.isAuthenticated) router.replace('/');
+  }, [auth.isLoading, auth.isAuthenticated, router]);
 
-  const handleCloseDetails = () => {
-    setSelectedDeviceId(null);
-  };
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
-  const closeLinkModal = () => {
-    setShowLinkModal(false);
-    setLinkCode('');
-    setLinkError(null);
-  };
+  const closeLinkDialog = useCallback(() => setShowLinkDialog(false), []);
+  const closeDetail = useCallback(() => setSelectedDeviceId(null), []);
+  const handleLinked = useCallback((name?: string) => {
+    setShowLinkDialog(false);
+    setNotice(`Placa "${name ?? 'nueva'}" vinculada a tu cuenta.`);
+  }, []);
 
-  const handleLinkByCode = async () => {
-    if (linkCode.trim().length < 6 || linkLoading) return;
-    setLinkLoading(true);
-    setLinkError(null);
-    const result = await linkDeviceByCode(linkCode.trim());
-    setLinkLoading(false);
-    if (result.ok) {
-      closeLinkModal();
-      setNotice(`Placa "${result.name ?? 'nueva'}" vinculada a tu cuenta.`);
-      setTimeout(() => setNotice(null), 6000);
-    } else {
-      setLinkError(result.error);
-    }
-  };
-
-  const stats = {
-    total: devices.length,
-    online: devices.filter(d => d.is_online).length,
-  };
-
-  if (auth.isLoading) {
+  if (auth.isLoading || !auth.isAuthenticated) {
     return (
-      <div className="text-center py-8">
-        <p className="text-gray-500">Cargando sesión...</p>
+      <div className="mx-auto max-w-[1240px] px-4 py-10 sm:px-6 lg:px-8" aria-busy="true">
+        <p className="sr-only">Cargando sesión…</p>
+        <div className="h-10 w-56 animate-pulse rounded-lg bg-mist" />
+        <div className="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <CardSkeleton />
+          <CardSkeleton />
+          <CardSkeleton />
+        </div>
       </div>
     );
   }
 
-  if (!auth.isAuthenticated) {
-    return (
-      <div className="text-center py-8 space-y-4">
-        <p className="text-gray-500">Ingresá para ver tus dispositivos</p>
-        {auth.error && <p className="text-sm text-red-600">No se pudo iniciar sesión: {auth.error.message}</p>}
-        <button
-          onClick={() => auth.signinRedirect()}
-          className="bg-blue-600 text-white px-6 py-2 rounded-md hover:bg-blue-700 transition-colors"
-        >
-          Ingresar
-        </button>
-      </div>
-    );
-  }
+  const loaded = isConnected || !!error;
+  const online = devices.filter((d) => d.is_online).length;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {/* Header */}
-      <div className="mb-8">
-        <div className="flex justify-between items-start">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 mb-2">
-              Mis Dispositivos
-            </h1>
-            <div className="flex items-center space-x-4">
-              <div
-                className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium ${
-                  isConnected
-                    ? 'bg-green-100 text-green-800'
-                    : 'bg-red-100 text-red-800'
-                }`}
-              >
-                {isConnected ? 'Conectado' : 'Desconectado'}
-              </div>
-              {error && (
-                <div className="bg-red-100 text-red-800 px-3 py-1 rounded-full text-sm">
-                  {error}
-                </div>
-              )}
-              {notice && (
-                <div className="bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm">
-                  {notice}
-                </div>
-              )}
-            </div>
-          </div>
-          <button
-            onClick={() => setShowLinkModal(true)}
-            className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors text-sm font-medium"
-          >
-            + Vincular dispositivo
-          </button>
-        </div>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
-        <div className="bg-white rounded-lg shadow p-6">
-          <div className="text-2xl font-bold text-gray-900">{stats.total}</div>
-          <div className="text-sm text-gray-500">Mis dispositivos</div>
-        </div>
-        <div className="bg-white rounded-lg shadow p-6">
-          <div className="text-2xl font-bold text-green-600">{stats.online}</div>
-          <div className="text-sm text-gray-500">Online</div>
-        </div>
-      </div>
-
-      {/* Device Grid */}
-      {devices.length === 0 ? (
-        <div className="text-center py-12">
-          <div className="text-gray-400 text-6xl mb-4">📡</div>
-          <p className="text-gray-500 text-lg mb-2">
-            No tienes dispositivos vinculados
-          </p>
-          <p className="text-gray-400 text-sm mb-4">
-            Conecta un dispositivo a tu red y usa el código de vinculación para agregarlo
-          </p>
-          <button
-            onClick={() => setShowLinkModal(true)}
-            className="bg-blue-600 text-white px-6 py-2 rounded-md hover:bg-blue-700 transition-colors"
-          >
-            Vincular mi primer dispositivo
-          </button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {devices.map((device) => (
-            <DeviceCard
-              key={device.device_id}
-              device={device}
-              onLink={() => {}}
-              onUnlink={unlinkDevice}
-              onViewDetails={handleViewDetails}
-              currentUserId={userId}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Modal de vinculación por código */}
-      {showLinkModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-md mx-4">
-            <h2 className="text-xl font-bold text-gray-900 mb-4">Vincular dispositivo</h2>
-            <p className="text-sm text-gray-600 mb-4">
-              Ingresá el código de 6 caracteres que muestra la página de tu placa (sección Vincular). Cambia cada 5 minutos.
-            </p>
-            <input
-              type="text"
-              value={linkCode}
-              onChange={(e) => { setLinkCode(e.target.value.toUpperCase().slice(0, 6)); setLinkError(null); }}
-              placeholder="Ej: A3X7K9"
-              className="w-full px-4 py-3 border rounded-md text-center text-2xl font-mono tracking-widest uppercase mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              maxLength={6}
-              autoFocus
-              onKeyDown={(e) => e.key === 'Enter' && handleLinkByCode()}
-            />
-            {linkError && (
-              <p role="alert" className="-mt-2 mb-4 text-sm text-red-600">{linkError}</p>
+    <div className="mx-auto max-w-[1240px] px-4 py-10 sm:px-6 lg:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div>
+          <h1 className="display text-[clamp(2rem,3.4vw,2.6rem)]">Mis placas</h1>
+          <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px] text-ink-soft">
+            <span className="inline-flex items-center gap-2">
+              <OnlineDot online={isConnected} />
+              <span className="font-medium text-ink">
+                {isConnected ? 'Conectado a la nube' : error ? 'Sin conexión con la nube' : 'Conectando…'}
+              </span>
+            </span>
+            {isConnected && devices.length > 0 && (
+              <span>
+                {online} de {devices.length} en línea
+              </span>
             )}
-            <div className="flex space-x-3">
-              <button
-                onClick={closeLinkModal}
-                className="flex-1 px-4 py-2 border rounded-md text-gray-700 hover:bg-gray-50 transition-colors"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleLinkByCode}
-                disabled={linkCode.length < 6 || linkLoading}
-                className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {linkLoading ? 'Vinculando...' : 'Vincular'}
-              </button>
-            </div>
-          </div>
+          </p>
+        </div>
+        {devices.length > 0 && (
+          <button onClick={() => setShowLinkDialog(true)} className="btn btn-primary">
+            <span aria-hidden className="text-lg leading-none">+</span> Vincular placa
+          </button>
+        )}
+      </div>
+
+      {error && (
+        <div role="alert" className="mt-6 rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 text-[15px] text-danger">
+          {error}
         </div>
       )}
 
-      {/* Modal de detalles del dispositivo */}
-      {selectedDevice && (
-        <DeviceDetail
-          device={selectedDevice}
-          onClose={handleCloseDetails}
-        />
+      <div className="mt-8">
+        {!loaded ? (
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            <CardSkeleton />
+            <CardSkeleton />
+            <CardSkeleton />
+          </div>
+        ) : devices.length === 0 ? (
+          <EmptyState onLink={() => setShowLinkDialog(true)} />
+        ) : (
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {devices.map((device) => (
+              <DeviceCard
+                key={device.device_id}
+                device={device}
+                info={deviceInfos.get(device.device_id)}
+                isOwnDevice={device.user_id === userId}
+                onUnlink={unlinkDevice}
+                onOpen={(d) => setSelectedDeviceId(d.device_id)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {showLinkDialog && <LinkDialog onClose={closeLinkDialog} onLinked={handleLinked} />}
+
+      {selectedDevice && <DeviceDetail device={selectedDevice} onClose={closeDetail} />}
+
+      {notice && (
+        <div
+          role="status"
+          className="toast fixed inset-x-0 bottom-6 z-50 mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-3 rounded-xl bg-ink px-4 py-3 text-[15px] text-white shadow-lg"
+        >
+          <span className="flex size-5 items-center justify-center rounded-full bg-online text-[11px]" aria-hidden>
+            ✓
+          </span>
+          {notice}
+        </div>
       )}
     </div>
   );

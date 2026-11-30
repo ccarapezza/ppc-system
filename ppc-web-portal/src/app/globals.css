@@ -1,174 +1,207 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+  Identidad del portal: "hoja técnica de fábrica".
+  Papel blanco, tinta azul-negra, el verde de la máscara de la placa como
+  campo de color, cobalto para líneas y vínculos, y amarillo de seguridad
+  sólo donde hay que mirar (el código de vinculación, la señal).
+*/
+@theme {
+  --color-paper: #ffffff;
+  --color-ink: #0c1b26;
+  --color-ink-soft: #44545e;
+  --color-line: #dde4e7;
+  --color-mist: #f2f6f4;
+  --color-mask: #0e5c43;
+  --color-mask-deep: #0a4634;
+  --color-cobalt: #1452b8;
+  --color-signal: #ffd21f;
+  --color-pad: #e2b04a;
+  --color-online: #1fbf75;
+  --color-danger: #b42318;
+
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-b612-mono), ui-monospace, "SFMono-Regular", monospace;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+:root {
+  color-scheme: light;
 }
-/*
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
 }
-*/
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  /* Sin esto, Chrome en Linux/Android redondea el ancho de cada letra de la
+     fuente variable y aparecen huecos dentro de las palabras */
+  text-rendering: geometricPrecision;
 }
 
-@font-face {
-    font-family: "D7MBI";
-    src: url("/DSEG7Modern-BoldItalic.woff") format('woff');
+/* El navegador les pone text-rendering: auto a los controles */
+button,
+input,
+select,
+textarea {
+  text-rendering: inherit;
 }
 
-@font-face {
-    font-family: "montserrat";
-    src: url("/Montserrat.woff2") format('woff2');
+/* Rótulo industrial: Archivo ensanchada para títulos */
+.display {
+  font-variation-settings: "wdth" 118;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.04;
+  text-wrap: balance;
 }
 
-.D7MBI {
-    font-family: "D7MBI";
+:focus-visible {
+  outline: 2px solid var(--color-cobalt);
+  outline-offset: 3px;
+  border-radius: 6px;
 }
 
-.clock-background {
-    /*
-    border: 3px solid #000;
-    border-radius: 9px;
-    box-shadow: 4px 4px 1px 0px rgba(0, 0, 0, 0.1) inset;
-    */
+/* ---------- Botones ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 1.25rem;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 15px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-sm {
+  min-height: 36px;
+  padding: 0 0.9rem;
+  font-size: 14px;
+  border-radius: 8px;
+}
+.btn-primary {
+  background: var(--color-ink);
+  color: #fff;
+}
+.btn-secondary {
+  background: transparent;
+  color: var(--color-ink);
+  border: 1.5px solid color-mix(in srgb, var(--color-ink) 22%, transparent);
+}
+.btn-on-dark {
+  background: #fff;
+  color: var(--color-ink);
+}
+.btn-ghost-dark {
+  background: transparent;
+  color: #fff;
+  border: 1.5px solid rgb(255 255 255 / 0.35);
+}
+.btn-danger {
+  background: transparent;
+  color: var(--color-danger);
+  border: 1.5px solid color-mix(in srgb, var(--color-danger) 30%, transparent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled) { background: #1d3343; }
+  .btn-secondary:hover:not(:disabled) { border-color: var(--color-ink); }
+  .btn-on-dark:hover:not(:disabled) { background: var(--color-signal); }
+  .btn-ghost-dark:hover:not(:disabled) { border-color: #fff; }
+  .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--color-danger) 8%, transparent); }
 }
 
-.default-lcd .text-clock {
-    color: #fb7c00;
-    background-color: #311901;
+/* ---------- Hero: placa con llamadas de plano ---------- */
+.board-figure img {
+  animation: board-in 700ms var(--ease-out) both;
 }
-.default-lcd .clock-background {
-    background-color: #fb7c00;
+.callout-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw-line 650ms var(--ease-out) forwards;
 }
-.default-lcd .clock-time{
-    color: #311901;
+.callout-label {
+  opacity: 0;
+  animation: fade-in 300ms ease-out forwards;
 }
-.default-lcd.inverse .text-clock{
-    color: #311901;
-    background-color: #fb7c00;
-}
-.default-lcd.inverse .clock-background{
-    background-color: #311901;
-}
-.default-lcd.inverse .clock-time{
-    color: #fb7c00;
+.led-glow {
+  background: radial-gradient(circle, rgb(80 255 150 / 0.75) 0%, rgb(80 255 150 / 0.25) 35%, transparent 68%);
+  animation: led-breath 2.6s ease-in-out infinite;
 }
 
-.green-lcd .text-clock {
-    color: #a4b751!important;
-    background-color: #1d200f!important;
+@keyframes board-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.985); }
 }
-.green-lcd .clock-background {
-    background-color: #a4b751!important;
+@keyframes draw-line {
+  to { stroke-dashoffset: 0; }
 }
-.green-lcd .clock-time{
-    color: #1d200f!important;
+@keyframes fade-in {
+  to { opacity: 1; }
 }
-.green-lcd.inverse .text-clock{
-    color: #1d200f!important;
-    background-color: #a4b751!important;
-}
-.green-lcd.inverse .clock-background{
-    background-color: #1d200f!important;
-}
-.green-lcd.inverse .clock-time{
-    color: #a4b751!important;
+@keyframes led-breath {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
 }
 
-.red-lcd .text-clock {
-    color: #aa2421!important;
-    background-color: #df9e3b!important;
+/* ---------- Flujo de vinculación: pista de cobre con una señal ---------- */
+.trace {
+  background: linear-gradient(90deg, var(--color-pad), color-mix(in srgb, var(--color-pad) 55%, transparent));
 }
-.red-lcd .clock-background {
-    background-color: #aa2421!important;
+.signal-track {
+  animation: signal-x 7s var(--ease-in-out) infinite;
 }
-.red-lcd .clock-time{
-    color: #df9e3b!important;
+.signal-dot {
+  background: var(--color-signal);
+  box-shadow: 0 0 0 4px rgb(255 210 31 / 0.25), 0 0 18px 4px rgb(255 210 31 / 0.55);
 }
-.red-lcd.inverse .text-clock{
-    color: #df9e3b!important;
-    background-color: #aa2421!important;
+@keyframes signal-x {
+  0% { transform: translateX(0); opacity: 0; }
+  6% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { transform: translateX(100%); opacity: 0; }
 }
-.red-lcd.inverse .clock-background{
-    background-color: #df9e3b!important;
+/* ---------- Diálogos ---------- */
+.dialog-backdrop {
+  transition: opacity 200ms ease-out;
+  @starting-style { opacity: 0; }
 }
-.red-lcd.inverse .clock-time{
-    color: #aa2421!important;
-}
-
-.blue-lcd .text-clock {
-    color: #034245!important;
-    background-color: #08e2ec!important;
-}
-/*
-.blue-lcd .clock-background {
-    background-color: #034245!important;
-}
-*/
-.dark .blue-lcd .clock-time{
-    color: #08e2ec!important;
-}
-.blue-lcd .clock-time{
-    color: #3a4747!important;
-}
-.blue-lcd.inverse .text-clock{
-    color: #08e2ec!important;
-    background-color: #034245!important;
-}
-.blue-lcd.inverse .clock-background{
-    background-color: #08e2ec!important;
-}
-.blue-lcd.inverse .clock-time{
-    color: #034245!important;
+.dialog-panel {
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+  @starting-style { opacity: 0; transform: translateY(8px) scale(0.97); }
 }
 
-.clock-time-background {
-    position: absolute;
-    color: rgba(0, 0, 0, 0.05);
+.toast {
+  transition: opacity 250ms var(--ease-out), transform 250ms var(--ease-out);
+  @starting-style { opacity: 0; transform: translateY(12px); }
 }
 
-.disable-clock-text, .green-lcd .disable-clock-text, .red-lcd .disable-clock-text, .blue-lcd .disable-clock-text {
-    color: rgba(0, 0, 0, 0.10)!important;
-}
-
-.disable-clock-background, .green-lcd .disable-clock-background, .red-lcd .disable-clock-background, .blue-lcd .disable-clock-background {
-    background-color: rgba(0, 0, 0, 0.10)!important;
-}
-
-.bg-primary{
-    background-color: rgb(21, 87, 153, 0.8);
-}
-
-.bg-secondary{
-    background-color: #159957;
-}
-
-.text-primary{
-    color: #155799;
-}
-
-.text-secondary{
-    color: #159957;
-}
-
-.gradient-background {
-    background-image: linear-gradient(120deg, #155799, #159957);
-}
-
-.gradient-text{
-    color: linear-gradient(120deg, #155799, #159957);
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .board-figure img,
+  .callout-label { animation: fade-in 200ms ease-out forwards; }
+  .callout-line { animation: none; stroke-dashoffset: 0; }
+  .led-glow { animation: none; opacity: 0.8; }
+  .signal-track { animation: none; display: none; }
+  .dialog-panel { @starting-style { transform: none; } }
+  .toast { @starting-style { transform: none; } }
 }

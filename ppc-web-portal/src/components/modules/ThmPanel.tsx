@@ -1,6 +1,7 @@
 'use client';
 
 import type { VpdStage } from '@/types/mqtt';
+import { Panel, Reading, SensorError, number } from './Panel';
 
 interface ThmPanelProps {
   temperature?: number;
@@ -10,66 +11,39 @@ interface ThmPanelProps {
   sensorOk?: boolean;
 }
 
-const stageConfig: Record<VpdStage, { label: string; color: string; bgColor: string }> = {
-  DangerLow: { label: 'Peligro Bajo', color: 'text-red-800', bgColor: 'bg-red-100' },
-  PropagationEarlyVeg: { label: 'Propagacion / Veg. Temprana', color: 'text-lime-800', bgColor: 'bg-lime-100' },
-  LateVeg: { label: 'Veg. Tardia', color: 'text-green-800', bgColor: 'bg-green-100' },
-  EarlyFlower: { label: 'Flora Temprana', color: 'text-yellow-800', bgColor: 'bg-yellow-100' },
-  MidLateFlower: { label: 'Flora Media/Tardia', color: 'text-orange-800', bgColor: 'bg-orange-100' },
-  DangerHigh: { label: 'Peligro Alto', color: 'text-red-800', bgColor: 'bg-red-100' },
-  Unknown: { label: 'Desconocido', color: 'text-gray-800', bgColor: 'bg-gray-100' },
+const stageConfig: Record<VpdStage, { label: string; tone: 'danger' | 'ok' | 'unknown' }> = {
+  DangerLow: { label: 'Peligro: VPD muy bajo', tone: 'danger' },
+  PropagationEarlyVeg: { label: 'Propagación / vegetativo temprano', tone: 'ok' },
+  LateVeg: { label: 'Vegetativo tardío', tone: 'ok' },
+  EarlyFlower: { label: 'Floración temprana', tone: 'ok' },
+  MidLateFlower: { label: 'Floración media / tardía', tone: 'ok' },
+  DangerHigh: { label: 'Peligro: VPD muy alto', tone: 'danger' },
+  Unknown: { label: 'Sin datos', tone: 'unknown' },
 };
 
-export const ThmPanel: React.FC<ThmPanelProps> = ({ temperature, humidity, vpd, stage, sensorOk }) => {
-  const stageInfo = stage ? stageConfig[stage] || stageConfig.Unknown : stageConfig.Unknown;
+const toneClass = { danger: 'bg-danger', ok: 'bg-online', unknown: 'bg-ink/25' };
 
-  if (sensorOk === false) {
-    return (
-      <div className="bg-red-50 rounded-lg p-4">
-        <h3 className="text-lg font-semibold mb-2">Sensor DHT22</h3>
-        <p className="text-red-600">Sensor no disponible o con error de lectura.</p>
-      </div>
-    );
-  }
+export const ThmPanel: React.FC<ThmPanelProps> = ({ temperature, humidity, vpd, stage, sensorOk }) => {
+  if (sensorOk === false) return <SensorError title="Clima" />;
+
+  // Sin etapa calculada no hay nada útil que decir
+  const stageInfo = stage && stage !== 'Unknown' ? stageConfig[stage] ?? null : null;
 
   return (
-    <div className="bg-gray-50 rounded-lg p-4">
-      <h3 className="text-lg font-semibold mb-4">Sensor DHT22 (THM)</h3>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-        {/* Temperature */}
-        <div className="bg-white rounded-lg border p-4 text-center">
-          <div className="text-sm text-gray-500 mb-1">Temperatura</div>
-          <div className="text-3xl font-bold text-blue-600">
-            {temperature !== undefined ? `${temperature.toFixed(1)}°C` : '—'}
-          </div>
-        </div>
-
-        {/* Humidity */}
-        <div className="bg-white rounded-lg border p-4 text-center">
-          <div className="text-sm text-gray-500 mb-1">Humedad</div>
-          <div className="text-3xl font-bold text-teal-600">
-            {humidity !== undefined ? `${humidity.toFixed(1)}%` : '—'}
-          </div>
-        </div>
-
-        {/* VPD */}
-        <div className="bg-white rounded-lg border p-4 text-center">
-          <div className="text-sm text-gray-500 mb-1">VPD</div>
-          <div className="text-3xl font-bold text-purple-600">
-            {vpd !== undefined ? `${vpd.toFixed(2)} kPa` : '—'}
-          </div>
-        </div>
+    <Panel title="Clima" aside="Sensor DHT22">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Reading label="Temperatura" value={temperature === undefined ? undefined : number(1).format(temperature)} unit="°C" />
+        <Reading label="Humedad" value={humidity === undefined ? undefined : number(0).format(humidity)} unit="%" />
+        <Reading label="VPD" value={vpd === undefined ? undefined : number(2).format(vpd)} unit="kPa" />
       </div>
 
-      {/* Growth Stage */}
-      {stage && (
-        <div className={`rounded-lg p-3 ${stageInfo.bgColor} flex items-center justify-between`}>
-          <span className="text-sm font-medium text-gray-700">Etapa de crecimiento:</span>
-          <span className={`px-3 py-1 rounded-full text-sm font-semibold ${stageInfo.color} ${stageInfo.bgColor}`}>
-            {stageInfo.label}
-          </span>
-        </div>
+      {stageInfo && (
+        <p className="mt-4 flex items-center gap-2 text-[15px]">
+          <span className={`size-2.5 shrink-0 rounded-full ${toneClass[stageInfo.tone]}`} aria-hidden />
+          <span className="text-ink-soft">El VPD actual corresponde a</span>
+          <span className={`font-semibold ${stageInfo.tone === 'danger' ? 'text-danger' : ''}`}>{stageInfo.label}</span>
+        </p>
       )}
-    </div>
+    </Panel>
   );
 };
