@@ -5,6 +5,8 @@
 
 extern Log logger;
 
+static const uint32_t RETRY_MS = 30000;
+
 void Disconnected::loop(PpcConnection *connection)
 {
     if(connection->getJob() == CONNECT){
@@ -12,8 +14,23 @@ void Disconnected::loop(PpcConnection *connection)
         connection->setJob(NONE);
         connection->connect();
         connection->setState(Connecting::getInstance());
-    }   
-    //cout << "Connecting to " << connection->getSSID() << endl;
+        return;
+    }
+    // Volvió sola (corte breve del router)
+    if (WiFi.status() == WL_CONNECTED) {
+        connection->setState(Connected::getInstance());
+        return;
+    }
+    // Reintento con la red guardada, salvo que alguien esté usando la red de
+    // la placa: buscar redes le corta la página (ver PpcConnection::pauseStation)
+    static uint32_t lastRetry = 0;
+    if (connection->hasNetwork() && millis() - lastRetry >= RETRY_MS) {
+        lastRetry = millis();
+        if (WiFi.softAPgetStationNum() == 0) {
+            connection->connect();
+            connection->setState(Connecting::getInstance());
+        }
+    }
 }
 
 ConnectionState &Disconnected::getInstance()
@@ -31,6 +48,7 @@ void Connecting::loop(PpcConnection *connection)
     }
     if(WiFi.status() == WL_CONNECT_FAILED || WiFi.status() == WL_NO_SSID_AVAIL || WiFi.status() == WL_CONNECTION_LOST || WiFi.status() == WL_WRONG_PASSWORD){
         logger.logf_P(LOG_INFO, PSTR("Connection failed to %s"), connection->getSSID());
+        connection->pauseStation();
         connection->setState(Disconnected::getInstance());
     }
 }

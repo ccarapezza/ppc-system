@@ -69,12 +69,27 @@ void PpcConnection::connectToNetwork(const char* ssid, const char* password/*, v
 
 void PpcConnection::connect() {
     logger.logf_P(LOG_INFO, PSTR("Connecting to %s"), _ssid.c_str());
+    WiFi.setAutoReconnect(true);
     WiFi.begin(_ssid.c_str(), _pass.c_str());
+}
+
+// Mientras busca una red que no está, el ESP8266 cambia de canal todo el
+// tiempo y su propia red (PPC-AP_) casi no atiende: los celulares se conectan
+// pero la página no carga. Al fallar se deja de buscar; Disconnected::loop
+// reintenta cada tanto si no hay nadie usando la red de la placa.
+void PpcConnection::pauseStation() {
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(false);
+}
+
+bool PpcConnection::hasNetwork() const {
+    return !_ssid.isEmpty();
 }
 
 void PpcConnection::disconnect() {
     logger.logf_P(LOG_INFO, PSTR("Disconnecting from %s"), _ssid.c_str());
     bool disconnected = WiFi.disconnect(false);
+    _ssid = "";  // pedido por el usuario: no reintentar con esa red
     if (disconnected) {
         logger.logf_P(LOG_INFO, PSTR("Disconnected from %s"), _ssid.c_str());
     }

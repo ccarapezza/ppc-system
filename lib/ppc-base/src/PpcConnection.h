@@ -45,6 +45,12 @@ public:
     static std::vector<NetworkInfo> getNetworks(bool showHidden);
 
     void connect();
+
+    // Deja de buscar la red guardada (ver Disconnected::loop)
+
+    void pauseStation();
+
+    bool hasNetwork() const;
     void disconnect();
 private:
     //START - StateMachine

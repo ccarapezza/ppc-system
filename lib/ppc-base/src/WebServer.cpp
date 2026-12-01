@@ -59,7 +59,9 @@ class CaptiveRequestHandler : public AsyncWebHandler {
     void handleRequest(AsyncWebServerRequest* request) {
         logger.logf_P(LOG_INFO, PSTR("CaptiveRequestHandler: %s"), request->url().c_str());
         AsyncWebServerResponse *response = request->beginResponse(302, "text/plain", "");
-        response->addHeader("Location", String("http://") + myHostname + ".local/");
+        // A la IP y no a un nombre ".local": Android y iOS resuelven ".local"
+        // sólo por mDNS, no le preguntan al DNS de la placa, y la página no abría
+        response->addHeader("Location", String("http://") + apIP.toString() + "/");
         request->send(response);
     }
 };
