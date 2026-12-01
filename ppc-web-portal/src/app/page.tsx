@@ -27,7 +27,7 @@ const HELP = [
     a: (
       <>
         Con el celular conectado a <span className="font-semibold text-ink">PPC-AP_</span>, abrí el navegador y
-        entrá a <span className="break-words font-semibold text-ink">http://ppc.captiveportal.local</span>.
+        entrá a <span className="break-words font-semibold text-ink">http://172.217.28.15</span>.
       </>
     ),
   },
