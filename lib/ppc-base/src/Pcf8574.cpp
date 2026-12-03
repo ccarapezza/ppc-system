@@ -17,6 +17,18 @@ bool Pcf8574Bus::begin(uint8_t sdaPin, uint8_t sclPin) {
 
     if (!_present) {
         logger.logf_P(LOG_ERR, PSTR("PCF8574 not found at 0x%02X (SDA=%d SCL=%d)"), _address, sdaPin, sclPin);
+        // Listar lo que sí responde: un PCF en otra dirección (0x20-0x27, o
+        // 0x38-0x3F si es PCF8574A) indica jumpers A0-A2 en otra posición;
+        // un bus vacío, SDA/SCL invertidos o sin alimentación
+        char found[64] = "";
+        size_t len = 0;
+        for (uint8_t addr = 0x08; addr < 0x78 && len < sizeof(found) - 6; addr++) {
+            Wire.beginTransmission(addr);
+            if (Wire.endTransmission() == 0) {
+                len += snprintf(found + len, sizeof(found) - len, " 0x%02X", addr);
+            }
+        }
+        logger.logf_P(LOG_ERR, PSTR("I2C devices found:%s"), len ? found : " none");
         return false;
     }
 
