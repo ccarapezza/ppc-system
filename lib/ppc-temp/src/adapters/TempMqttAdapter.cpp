@@ -6,8 +6,10 @@
 #include "ArduinoJson.h"
 
 TempMqttAdapter::TempMqttAdapter(TempService& svc, MqttClient& mqtt,
-                                 Log& log, const char* deviceId)
-    : _svc(svc), _mqtt(mqtt), _log(log), _deviceId(deviceId) {}
+                                 Log& log, const char* deviceId,
+                                 const char* tempKey, const char* okKey)
+    : _svc(svc), _mqtt(mqtt), _log(log), _deviceId(deviceId),
+      _tempKey(tempKey), _okKey(okKey) {}
 
 void TempMqttAdapter::handleMessage(const String& topic, const String& message) {
     int lastSlash = topic.lastIndexOf('/');
@@ -22,8 +24,8 @@ void TempMqttAdapter::handleMessage(const String& topic, const String& message) 
 void TempMqttAdapter::publishDeviceInfo() {
     DynamicJsonDocument doc(256);
 
-    doc["temperature"] = _svc.temperature();
-    doc["sensorOk"]    = _svc.sensorOk();
+    doc[_tempKey] = _svc.temperature();
+    doc[_okKey]   = _svc.sensorOk();
 
     Clock& clock = Clock::getInstance();
     doc["time"]["time"] = clock.getCurrentDate();

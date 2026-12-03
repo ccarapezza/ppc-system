@@ -8,10 +8,10 @@ static const unsigned long SENSOR_LOG_INTERVAL = 30000;
 const char* TempModule::_spaRoutes[] = { "/temp" };
 
 TempModule::TempModule(uint8_t sensorPin, MqttClient& mqtt, Log& log,
-                       const char* deviceId)
+                       const char* deviceId, const char* tempKey, const char* okKey)
     : _sensor(sensorPin)
     , _service(_sensor)
-    , _mqttAdapter(_service, mqtt, log, deviceId)
+    , _mqttAdapter(_service, mqtt, log, deviceId, tempKey, okKey)
     , _log(log)
     , _lastSensorOk(false)
     , _pinLogged(false)

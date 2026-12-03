@@ -53,7 +53,8 @@ void ThmModule::setup() {
         _log.logf_P(LOG_INFO, PSTR("[THM] Initial read OK: %.1f C, %.1f %%, VPD %.2f kPa"),
                   _service.temperature(), _service.humidity(), _service.vpd());
     } else {
-        _log.logf_P(LOG_ERR, PSTR("[THM] Initial read FAILED - check wiring (DATA->D2, VCC->3.3V, GND)"));
+        _log.logf_P(LOG_ERR, PSTR("[THM] Initial read FAILED - check wiring (DATA->GPIO%d, VCC->3.3V, GND)"),
+                    _sensor.getPin());
     }
 }
 

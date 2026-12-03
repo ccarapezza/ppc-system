@@ -12,7 +12,9 @@ class AsyncWebServer;
 
 class TempModule : public Module {
 public:
-    TempModule(uint8_t sensorPin, MqttClient& mqtt, Log& log, const char* deviceId);
+    // tempKey/okKey: ver TempMqttAdapter (por defecto, los de siempre)
+    TempModule(uint8_t sensorPin, MqttClient& mqtt, Log& log, const char* deviceId,
+               const char* tempKey = "temperature", const char* okKey = "sensorOk");
 
     const char* getName() const override { return "temp"; }
     void setup() override;
