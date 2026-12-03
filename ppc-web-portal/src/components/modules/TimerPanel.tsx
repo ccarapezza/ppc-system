@@ -49,7 +49,7 @@ export const TimerPanel: React.FC<TimerPanelProps> = ({ digitalOutputs, alarms, 
                   className={`flex min-h-[60px] items-center justify-between gap-3 rounded-lg border px-4 py-3 text-left transition-[border-color,transform] duration-150 hover:border-ink/30 active:scale-[0.98] disabled:cursor-not-allowed aria-busy:cursor-wait ${failure ? 'border-danger/50' : 'border-line'} ${online ? '' : 'opacity-60'}`}
                 >
                   <span className="min-w-0">
-                    <span className="block font-semibold">Salida {output.id}</span>
+                    <span className="block font-semibold">Salida {output.id + 1}</span>
                     <span className="block text-[13px] text-ink-soft">
                       {pending ? 'Enviando…' : output.state ? 'Encendida' : 'Apagada'}
                       {output.pin !== undefined && ` · pin ${output.pin}`}

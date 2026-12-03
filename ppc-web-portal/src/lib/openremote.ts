@@ -98,6 +98,10 @@ export function toDeviceInfo(asset: OrAsset): DeviceInfo {
     vpd: value<number>(asset, 'vpd'),
     stage: value<VpdStage>(asset, 'stage'),
     sensorOk: value<boolean>(asset, 'sensorOk'),
+    // Sonda DS18B20 de una placa que además tiene DHT22 (la placa la publica
+    // con otros nombres para no pisar la temperatura del DHT)
+    temp_temperature: value<number>(asset, 'probeTemperature'),
+    temp_sensorOk: value<boolean>(asset, 'probeOk'),
     _lastUpdate: lastUpdate(asset) || undefined,
   };
 }

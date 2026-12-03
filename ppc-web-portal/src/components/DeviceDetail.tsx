@@ -169,10 +169,17 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
                 />
               )}
 
-              {(['temp', 'full'].includes(device.device_type)) && (
+              {/* Placa sólo con sonda: sus campos son los de siempre. Placa con
+                  DHT22 y sonda: la sonda viene aparte, si la placa la tiene */}
+              {device.device_type === 'temp' && (
+                <TempPanel temperature={deviceInfo.temperature} sensorOk={deviceInfo.sensorOk} />
+              )}
+              {device.device_type === 'full' &&
+                (deviceInfo.temp_temperature !== undefined || deviceInfo.temp_sensorOk !== undefined) && (
                 <TempPanel
-                  temperature={deviceInfo.temp_temperature ?? deviceInfo.temperature}
-                  sensorOk={deviceInfo.temp_sensorOk ?? deviceInfo.sensorOk}
+                  title="Sonda de temperatura"
+                  temperature={deviceInfo.temp_temperature}
+                  sensorOk={deviceInfo.temp_sensorOk}
                 />
               )}
 
