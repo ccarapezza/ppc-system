@@ -25,6 +25,8 @@ const char *myHostname = "ppc.captiveportal";
 DNSServer dnsServer;
 AsyncWebServer server(80);
 
+extern MqttClient mqttClient;
+
 static bool localRequestSeen = false;
 static uint32_t lastLocalRequestMs = 0;
 
@@ -35,9 +37,25 @@ static uint32_t lastLocalRequestMs = 0;
 #define PPC_LOCAL_WEB_HOLD_MS 30000UL
 #endif
 
+static void markLocalWebUse() {
+    lastLocalRequestMs = millis();
+    localRequestSeen = true;
+}
+
 bool localWebInUse() {
-    if (WiFi.softAPgetStationNum() > 0) return true;
+    // Un celular que recién entra a la red de la placa casi siempre abre la
+    // página enseguida (el portal cautivo): se pausa la nube de antemano, para
+    // que la página no se cargue con la memoria del TLS ocupada. Si después no
+    // pide nada, la nube vuelve aunque el celular siga conectado.
+    static uint8_t lastStations = 0;
+    uint8_t stations = WiFi.softAPgetStationNum();
+    if (stations > lastStations) markLocalWebUse();
+    lastStations = stations;
     return localRequestSeen && millis() - lastLocalRequestMs < PPC_LOCAL_WEB_HOLD_MS;
+}
+
+uint32_t localWebIdleMs() {
+    return localRequestSeen ? millis() - lastLocalRequestMs : UINT32_MAX;
 }
 
 boolean isIp(String str) {
@@ -48,12 +66,37 @@ boolean isIp(String str) {
     return true;
 }
 
+// Pedido a otro nombre: la prueba de internet del sistema (generate_204,
+// hotspot-detect...). Se contesta con la redirección a la página de la placa.
+static bool isCaptiveProbe(AsyncWebServerRequest* request) {
+    String host = request->host();
+    return !isIp(host) && !host.equals(String(myHostname) + ".local");
+}
+
+// Pedidos que se sirven desde archivos: la página y sus scripts, estilos,
+// fuentes e imágenes. Las consultas de la página (JSON) son chicas.
+static bool needsMemory(AsyncWebServerRequest* request) {
+    if (request->method() != HTTP_GET) return false;
+    const String& url = request->url();
+    if (url.startsWith("/assets/")) return true;
+    int dot = url.lastIndexOf('.');
+    if (dot > url.lastIndexOf('/')) return true;  // tiene extensión: un archivo
+    return request->hasHeader("Accept") && request->header("Accept").indexOf("text/html") >= 0;
+}
+
+// Mientras la nube ocupa la memoria, la placa no puede servir la página
+// entera (se cortaban archivos o se reiniciaba). Se contesta esto, que pesa
+// casi nada, y al recargarse la nube ya está en pausa (ver localWebInUse).
+static const char WAIT_PAGE[] PROGMEM =
+    "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+    "<meta http-equiv=\"refresh\" content=\"2\"><title>PPC</title></head>"
+    "<body style=\"font-family:sans-serif;display:grid;place-items:center;height:90vh;color:#0c1b26\">"
+    "<p>Abriendo la p&aacute;gina de la placa&hellip;</p></body></html>";
+
 class CaptiveRequestHandler : public AsyncWebHandler {
-    bool canHandle(__unused AsyncWebServerRequest* request) const {
-        String host = request->getHeader("Host")->value();
-        boolean isIpHost = isIp(host);
-        boolean isMyHostname = host.equals(String(myHostname) + ".local");
-        return !isIpHost && !isMyHostname;
+    bool canHandle(AsyncWebServerRequest* request) const {
+        return isCaptiveProbe(request);
     }
 
     void handleRequest(AsyncWebServerRequest* request) {
@@ -88,10 +131,19 @@ void startServer(PpcConnection *ppcConnection) {
     DefaultHeaders::Instance().addHeader("Access-Control-Allow-Methods", "GET, POST, PUT");
     DefaultHeaders::Instance().addHeader("Access-Control-Allow-Headers", "Content-Type");
 
-    // Cada pedido marca que la página está en uso (ver localWebInUse)
+    // Cada pedido a la página marca que está en uso (ver localWebInUse). Las
+    // pruebas de internet del celular no: se repiten mientras está conectado
+    // y no ocupan memoria, y si contaran la nube no volvería nunca.
     server.addMiddleware([](AsyncWebServerRequest* request, ArMiddlewareNext next) {
-        lastLocalRequestMs = millis();
-        localRequestSeen = true;
+        if (isCaptiveProbe(request)) return next();
+        markLocalWebUse();
+        if (mqttClient.holdsTls() && needsMemory(request)) {
+            bool page = request->hasHeader("Accept") && request->header("Accept").indexOf("text/html") >= 0;
+            if (page) return request->send_P(200, "text/html", WAIT_PAGE);
+            AsyncWebServerResponse* busy = request->beginResponse(503, "text/plain", "");
+            busy->addHeader("Retry-After", "2");
+            return request->send(busy);
+        }
         next();
     });
 

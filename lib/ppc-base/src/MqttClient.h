@@ -27,6 +27,8 @@ public:
     void suspend(PauseReason reason);
     void resume(PauseReason reason);
     bool isPaused() const { return pauseReasons != 0; }
+    // La conexión cifrada ocupa memoria (conectando o conectada)
+    bool holdsTls() const { return (bool)tlsClient; }
     void loop();
     void setDeviceInfo(const String& id, const String& name);
     // Set the device type reported in presence messages (e.g. "timer", "thermo")

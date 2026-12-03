@@ -34,6 +34,7 @@ public:
 private:
     void applyConfig(const Provisioning& config);
     void pauseCloudForLocalWeb();
+    void manageAccessPoint();
     void publishPeriodically();
     void publishDiagnostics();
 

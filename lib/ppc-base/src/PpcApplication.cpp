@@ -19,6 +19,16 @@
 #define PPC_PUBLISH_INTERVAL_MS 60000UL
 #endif
 
+// La red propia de la placa (PPC-AP_) se apaga cuando la placa ya está en la
+// nube y nadie usa su página durante este tiempo (ver manageAccessPoint)
+#ifndef PPC_AP_IDLE_OFF_MS
+#define PPC_AP_IDLE_OFF_MS (3UL * 60 * 1000)
+#endif
+// y vuelve a prenderse si la placa pasa este tiempo sin nube
+#ifndef PPC_AP_BACK_ON_MS
+#define PPC_AP_BACK_ON_MS 60000UL
+#endif
+
 // Platform globals (ppc-base files reference these via extern declarations)
 PpcConnection ppcConnection;
 Log logger("192.168.0.214", 5140, "syslog", "esp8266", 115200);
@@ -152,6 +162,7 @@ void PpcApplication::loop() {
     Provisioning config;
     if (DeviceConfig::handleSerial(_deviceId, config)) applyConfig(config);
     pauseCloudForLocalWeb();
+    manageAccessPoint();
 
     ppcConnection.run();
     Clock::getInstance().run(&ppcConnection);
@@ -167,7 +178,9 @@ void PpcApplication::loop() {
 void PpcApplication::pauseCloudForLocalWeb() {
     static uint32_t lastCheck = 0;
     static bool paused = false;
-    if (millis() - lastCheck < 250) return;
+    // Seguido: entre el primer pedido de la página y la pausa, las dos cosas
+    // comparten la memoria
+    if (millis() - lastCheck < 50) return;
     lastCheck = millis();
     bool inUse = localWebInUse();
     if (inUse == paused) return;
@@ -178,6 +191,48 @@ void PpcApplication::pauseCloudForLocalWeb() {
     } else {
         ::logger.logf_P(LOG_INFO, PSTR("Pagina local libre: retomo la nube"));
         mqttClient.resume(MqttClient::PAUSE_LOCAL_WEB);
+    }
+}
+
+// La red propia de la placa sirve para configurarla y vincularla. Con la placa
+// ya en la nube se apaga si nadie usa su página: la clave es la misma en todas
+// las placas, y un celular que la tiene guardada se conecta solo a una red sin
+// internet. Vuelve al reiniciar la placa, o si pasa un rato sin nube (se cortó
+// el Wi-Fi, cambió la clave, no hay internet) para poder arreglarlo desde ahí.
+void PpcApplication::manageAccessPoint() {
+    static uint32_t lastCheck = 0;
+    static uint32_t apOnSince = 0;
+    static uint32_t cloudSince = 0;
+    static uint32_t cloudLostSince = 0;
+    static bool cloud = false;
+    static bool lost = false;
+    uint32_t now = millis();
+    if (now - lastCheck < 1000) return;
+    lastCheck = now;
+    if (apOnSince == 0) apOnSince = now;  // se prendió al arrancar
+
+    if (mqttClient.isConnected()) {
+        if (!cloud) cloudSince = now;
+        cloud = true;
+        lost = false;
+        if (!ppcConnection.isApOn()) return;
+        uint32_t idle = min(min(now - cloudSince, now - apOnSince), localWebIdleMs());
+        if (idle >= PPC_AP_IDLE_OFF_MS) {
+            ::logger.logf_P(LOG_INFO, PSTR("En la nube y sin uso de la pagina: apago la red propia"));
+            ppcConnection.stopAP();
+        }
+        return;
+    }
+
+    cloud = false;
+    // En pausa a propósito (página en uso, actualización): no es una caída
+    if (mqttClient.isPaused()) { lost = false; return; }
+    if (!lost) cloudLostSince = now;
+    lost = true;
+    if (!ppcConnection.isApOn() && now - cloudLostSince >= PPC_AP_BACK_ON_MS) {
+        ::logger.logf_P(LOG_INFO, PSTR("Sin nube hace %lus: prendo la red propia"), (unsigned long)((now - cloudLostSince) / 1000));
+        ppcConnection.startAP();
+        apOnSince = millis();
     }
 }
 

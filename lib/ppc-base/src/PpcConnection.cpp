@@ -103,6 +103,13 @@ void PpcConnection::startAP() {
     static int channel = (MIN_WIFI_CHANNEL % MAX_WIFI_CHANNEL) + 1;
     WiFi.softAPConfig(apIP, apIP, netMsk);
     WiFi.softAP(_apName, _apPassword, channel);
+    apOn = true;
+}
+
+void PpcConnection::stopAP() {
+    logger.logf_P(LOG_INFO, PSTR("Apago la red %s"), _apName);
+    WiFi.softAPdisconnect(true);  // queda sólo la conexión a la red de la casa
+    apOn = false;
 }
 
 ApInfo PpcConnection::getApInfo() {

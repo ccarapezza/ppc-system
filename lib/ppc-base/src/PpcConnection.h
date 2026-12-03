@@ -31,6 +31,8 @@ public:
     void start();
     void run();
     void startAP();
+    void stopAP();
+    bool isApOn() const { return apOn; }
     void connectToNetwork(const char* ssid, const char* password/*, void(*func)()*/);
     void disconnectNetwork();
     void connectToNetworkSync(const char* ssid, const char* password);
@@ -45,14 +47,12 @@ public:
     static std::vector<NetworkInfo> getNetworks(bool showHidden);
 
     void connect();
-
     // Deja de buscar la red guardada (ver Disconnected::loop)
-
     void pauseStation();
-
     bool hasNetwork() const;
     void disconnect();
 private:
+    bool apOn = false;
     //START - StateMachine
     ConnectionState* currentState;
     jobs_t job;
