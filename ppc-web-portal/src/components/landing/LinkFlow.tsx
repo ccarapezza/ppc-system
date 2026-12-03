@@ -23,7 +23,7 @@ const STEPS: Step[] = [
     body: (
       <>
         Desde el celular entrá a esa red y se abre la página de la placa. Elegí tu Wi‑Fi, escribí la clave y
-        tocá <b className="font-semibold text-white">Conectar</b>. Volvé a tu Wi‑Fi y esperá un par de minutos.
+        tocá <b className="font-semibold text-white">Conectar</b>.
       </>
     ),
     picture: <WifiScreen />,
@@ -32,8 +32,8 @@ const STEPS: Step[] = [
     title: 'Anotá el código',
     body: (
       <>
-        Entrá otra vez a <Term>PPC-AP_</Term> y abrí <b className="font-semibold text-white">Vincular</b>.
-        Vas a ver 6 letras y números, que cambian cada 5 minutos.
+        Sin salir de <Term>PPC-AP_</Term>, abrí <b className="font-semibold text-white">Vincular</b>. En un
+        minuto aparecen 6 letras y números, que cambian cada 5 minutos.
       </>
     ),
     picture: <CodeScreen />,

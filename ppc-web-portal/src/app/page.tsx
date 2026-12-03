@@ -20,7 +20,7 @@ const FACTS = [
 const HELP = [
   {
     q: 'No aparece la red PPC-AP_',
-    a: 'Aparece unos segundos después de enchufar la placa. Acercá el celular y actualizá la lista de redes.',
+    a: 'Aparece unos segundos después de enchufar la placa. Cuando la placa ya está conectada, la red se apaga sola si nadie la usa por 3 minutos: desenchufá la placa y volvé a enchufarla para que aparezca de nuevo.',
   },
   {
     q: 'No se abre la página de la placa',
@@ -37,7 +37,7 @@ const HELP = [
   },
   {
     q: 'La página de la placa no muestra el código',
-    a: 'Todavía no llegó a la nube. Mientras tu celular está en su red, la placa no se conecta: salí, esperá un par de minutos y volvé a entrar.',
+    a: 'Todavía no llegó a la nube. Dejá la página abierta un par de minutos: el código aparece solo. Si no aparece, revisá en la página de la placa que esté conectada a tu Wi‑Fi.',
   },
   {
     q: 'El portal dice que el código es incorrecto o venció',

@@ -29,9 +29,8 @@ export const TimerPanel: React.FC<TimerPanelProps> = ({ digitalOutputs, alarms, 
           {!online && (
             <p className="mb-3 rounded-lg bg-mist px-4 py-3 text-[14px] leading-relaxed text-ink-soft">
               <b className="font-semibold text-ink">La placa está sin conexión.</b> Se ve el último estado que
-              informó y no se pueden cambiar las salidas. Si tenés abierta la página de la placa o el celular en
-              su red <b className="font-semibold text-ink">PPC‑AP_</b>, salí de esa red: vuelve a conectarse en
-              unos 2 minutos.
+              informó y no se pueden cambiar las salidas. Mientras alguien usa la página de la placa, la placa se
+              desconecta de la nube: vuelve sola menos de un minuto después de cerrarla.
             </p>
           )}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
