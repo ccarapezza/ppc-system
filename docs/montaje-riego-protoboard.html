@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Montaje en protoboard — Riego PPC</title>
+</head>
+<body>
+<style>
+  :root {
+    --bg: #f5f7f3; --panel: #ffffff; --panel-edge: #dde4dc;
+    --ink: #1c2420; --ink-soft: #55635b;
+    --accent: #1f7a54; --accent-soft: #e2f0e8;
+    --warn: #a05e12; --warn-bg: #faf1e2; --warn-edge: #e3c795;
+    --danger: #a3261b; --danger-bg: #fbe9e6; --danger-edge: #e7b3ab;
+    --w-v33: #c2483c; --w-v5: #8e2f2f; --w-gnd: #6b7570;
+    --w-sda: #3670b5; --w-scl: #2492a0; --w-data: #c08a1e; --w-ctl: #7a5cb0;
+    --w-l: #9a5b2a; --w-n: #3a8cc4;
+    --board-fill: #2c5c46; --board-edge: #1d4433; --board-ink: #ddefe3;
+    --comp-fill: #ffffff; --comp-edge: #b9c6bc; --pin-fill: #f0f4ee;
+    --c1: #7a5cb0; --c2: #c0457e; --c3: #4f8f2f; --c4: #c27a12;
+    --c5: #d0532b; --c6: #2f9a9a; --c7: #8a6a4a; --c8: #5562c9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101614; --panel: #17201b; --panel-edge: #263129;
+      --ink: #e5ede7; --ink-soft: #94a49a;
+      --accent: #4cc38a; --accent-soft: #1c2f25;
+      --warn: #e2a94e; --warn-bg: #2a2115; --warn-edge: #57431f;
+      --danger: #f08a7c; --danger-bg: #2d1714; --danger-edge: #5e2b24;
+      --w-v33: #e06a5c; --w-v5: #c04848; --w-gnd: #8b968f;
+      --w-sda: #6ba3e0; --w-scl: #55bfcc; --w-data: #dfae4a; --w-ctl: #a98fdd;
+      --w-l: #c98a52; --w-n: #6fb3e3;
+      --board-fill: #1e4936; --board-edge: #0f2c1f; --board-ink: #cfe8d8;
+      --comp-fill: #1b2620; --comp-edge: #35443a; --pin-fill: #121a15;
+      --c1: #a98fdd; --c2: #e57fae; --c3: #86c65a; --c4: #e8a64a;
+      --c5: #f07a52; --c6: #5ccaca; --c7: #c49a72; --c8: #8a96ef;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.6 system-ui, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 20px 80px; }
+  .eyebrow { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
+             letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; text-wrap: balance; }
+  .lede { color: var(--ink-soft); max-width: 64ch; margin: 0 0 26px; }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em;
+         background: var(--accent-soft); color: var(--accent); padding: 1px 6px; border-radius: 4px; }
+  pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; background: var(--accent-soft);
+        color: var(--ink); padding: 10px 14px; border-radius: 7px; overflow-x: auto; margin: 10px 0 0; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 10px 22px; background: var(--panel);
+            border: 1px solid var(--panel-edge); border-radius: 8px; padding: 14px 18px;
+            margin-bottom: 30px; font-size: 13.5px; }
+  .legend-item { display: flex; align-items: center; gap: 8px; color: var(--ink-soft); }
+  .swatch { width: 22px; height: 4px; border-radius: 2px; flex: none; }
+  .swatch.dash { background: repeating-linear-gradient(90deg, var(--ink-soft) 0 6px, transparent 6px 10px) !important; }
+
+  section { background: var(--panel); border: 1px solid var(--panel-edge); border-radius: 10px;
+            padding: 26px 28px 22px; margin-bottom: 30px; }
+  section h2 { font-size: 21px; margin: 0 0 6px; }
+  section h3 { font-size: 17px; margin: 30px 0 6px; }
+  .step-num { font-family: ui-monospace, Menlo, monospace; color: var(--accent); margin-right: 6px; }
+  .desc { color: var(--ink-soft); font-size: 14.5px; margin: 0 0 18px; max-width: 70ch; }
+
+  .diagram-wrap { overflow-x: auto; margin: 0 0 18px; }
+  .diagram-wrap svg { display: block; min-width: 700px; width: 100%; height: auto; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--panel-edge); vertical-align: top; }
+  th { font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); font-weight: 600; }
+  td.pin { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; white-space: nowrap; }
+  td.soft { color: var(--ink-soft); }
+  .table-wrap { overflow-x: auto; }
+
+  .note { font-size: 14px; color: var(--ink-soft); margin: 14px 0 0; padding-left: 14px;
+          border-left: 3px solid var(--accent); }
+  .warning { font-size: 14px; margin: 14px 0 0; padding: 10px 14px; background: var(--warn-bg);
+             border: 1px solid var(--warn-edge); border-radius: 7px; color: var(--warn); }
+  .danger { font-size: 14px; margin: 14px 0 0; padding: 10px 14px; background: var(--danger-bg);
+            border: 1px solid var(--danger-edge); border-radius: 7px; color: var(--danger); }
+
+  ol.steps { padding-left: 22px; margin: 6px 0 0; }
+  ol.steps > li { margin: 0 0 18px; }
+  ol.steps > li > strong:first-child { display: block; font-size: 16px; }
+  .check { display: block; font-size: 14px; color: var(--accent); margin-top: 4px; }
+  .check::before { content: "Prueba: "; font-weight: 700; }
+  footer { color: var(--ink-soft); font-size: 13px; margin-top: 40px; max-width: 70ch; }
+
+  /* SVG */
+  svg text { font-family: system-ui, "Segoe UI", Roboto, sans-serif; }
+  .blk { fill: var(--comp-fill); stroke: var(--comp-edge); stroke-width: 1.5; }
+  .blk.opt { stroke-dasharray: 6 4; }
+  .board { fill: var(--board-fill); stroke: var(--board-edge); stroke-width: 2; }
+  .pinbox { fill: var(--pin-fill); stroke: var(--comp-edge); }
+  .usb { fill: var(--board-edge); }
+  .t-title { font-size: 13px; font-weight: 700; fill: var(--ink); }
+  .t-sub { font-size: 10.5px; fill: var(--ink-soft); }
+  .t-pin { font-size: 11px; font-weight: 600; fill: var(--ink); font-family: ui-monospace, Menlo, monospace !important; }
+  .t-board { font-size: 13px; font-weight: 600; fill: var(--board-ink); font-family: ui-monospace, Menlo, monospace !important; }
+  .t-board-s { font-size: 9.5px; fill: var(--board-ink); opacity: .85; font-family: ui-monospace, Menlo, monospace !important; }
+  .t-pill { font-size: 9.5px; font-weight: 700; fill: #fff; font-family: ui-monospace, Menlo, monospace !important; }
+  .t-warn { font-size: 11px; font-weight: 700; fill: var(--warn); font-family: ui-monospace, Menlo, monospace !important; }
+  .w { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .rail { fill: none; stroke-width: 5; stroke-linecap: round; }
+  .opt-w { stroke-dasharray: 5 4; }
+  .res { fill: var(--comp-fill); stroke: var(--ink-soft); stroke-width: 1.5; }
+  .fuse { fill: var(--comp-fill); stroke: var(--w-l); stroke-width: 2; }
+  .term { fill: var(--comp-fill); stroke: var(--ink); stroke-width: 1.5; }
+  .blade { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+  .s-v33 { stroke: var(--w-v33); } .f-v33 { fill: var(--w-v33); }
+  .s-v5 { stroke: var(--w-v5); }   .f-v5 { fill: var(--w-v5); }
+  .s-gnd { stroke: var(--w-gnd); } .f-gnd { fill: var(--w-gnd); }
+  .s-sda { stroke: var(--w-sda); } .f-sda { fill: var(--w-sda); }
+  .s-scl { stroke: var(--w-scl); } .f-scl { fill: var(--w-scl); }
+  .s-data { stroke: var(--w-data); } .f-data { fill: var(--w-data); }
+  .s-ctl { stroke: var(--w-ctl); } .f-ctl { fill: var(--w-ctl); }
+  .s-l { stroke: var(--w-l); } .f-l { fill: var(--w-l); }
+  .s-n { stroke: var(--w-n); } .f-n { fill: var(--w-n); }
+  .s-c1 { stroke: var(--c1); } .s-c2 { stroke: var(--c2); } .s-c3 { stroke: var(--c3); } .s-c4 { stroke: var(--c4); }
+  .s-c5 { stroke: var(--c5); } .s-c6 { stroke: var(--c6); } .s-c7 { stroke: var(--c7); } .s-c8 { stroke: var(--c8); }
+  .f-c8 { fill: var(--c8); }
+  /* placas reales (colores fijos, como en la foto) */
+  .pcfb { fill: #1b3c84; stroke: #0f2657; stroke-width: 2; } .ypin { fill: #e7c33f; }
+  .yjmp { fill: #f2d679; stroke: #9a7a1c; stroke-width: 1.2; } .sock { fill: #050706; stroke: #6b726e; stroke-width: 1; }
+  .relb { fill: #1d4f8c; stroke: #133763; stroke-width: 2; }
+  .hdr { fill: #0e1110; } .chip { fill: #0a0c0b; }
+  .relay { fill: #3b7be0; stroke: #2a5cae; stroke-width: 1.5; } .termb { fill: #2b63c0; }
+  .jmp { fill: #3b7be0; stroke: #0d2547; stroke-width: 1.5; opacity: .92; }
+  .pinm { fill: #cfd6d2; }
+  .t-hw { font-size: 10px; fill: #e6ece8; font-family: ui-monospace, Menlo, monospace !important; }
+  .t-hw.b { font-size: 12px; font-weight: 700; }
+  .t-rel { font-size: 11px; font-weight: 600; fill: #fff; } .t-rel.off { opacity: .55; font-weight: 400; }
+</style>
+
+<main>
+  <p class="eyebrow">PPC System · Hardware · env <span style="text-transform:none">ppc-riego</span></p>
+  <h1>Montaje en protoboard: riego con fertilización y ventilación</h1>
+  <p class="lede">
+    NodeMCU con una placa de 8 relés manejada por un módulo PCF8574: 4 en uso (2 electroválvulas de agua corriente, la bomba
+    del tanque de fertilización y la ventilación) y 4 cableados de reserva. DHT22 para el aire, sonda DS18B20 y
+    reloj opcional.
+    Todo lo de baja tensión va en el protoboard; los 220 V van aparte, en las borneras de los relés.
+  </p>
+
+  <div class="legend">
+    <div class="legend-item"><span class="swatch" style="background:var(--w-v33)"></span>3V3</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--w-v5)"></span>5 V</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--w-gnd)"></span>GND</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--w-sda)"></span>SDA (I²C)</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--w-scl)"></span>SCL (I²C)</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--w-data)"></span>Datos de sensor</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--w-ctl)"></span>Control de relé</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--w-l)"></span>Fase (L)</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--w-n)"></span>Neutro (N)</div>
+    <div class="legend-item"><span class="swatch dash"></span>Opcional</div>
+    <div class="legend-item">Punto = unión · cruce sin punto = no conectado</div>
+  </div>
+
+  <!-- ───────────── 1. Materiales ───────────── -->
+  <section>
+    <h2><span class="step-num">1</span>Materiales</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Cant.</th><th>Componente</th><th>Notas</th></tr></thead>
+      <tbody>
+        <tr><td class="pin">1</td><td>NodeMCU (ESP8266, CH340) + cable USB</td><td class="soft">Programa y alimenta desde la PC</td></tr>
+        <tr><td class="pin">1–2</td><td>Protoboard de 830 puntos</td><td class="soft">Si el NodeMCU es el ancho (LoLin V3) tapa todo: usá dos protoboards juntos</td></tr>
+        <tr><td class="pin">1</td><td>Fuente de protoboard MB102 + transformador de 7,5 a 9 V, 1 A</td><td class="soft">Alimenta las bobinas de los relés. Con 12 V su regulador calienta de más</td></tr>
+        <tr><td class="pin">1</td><td>Módulo PCF8574 (expansor I²C de 8 salidas)</td><td class="soft">Dirección 0x27: jumpers A0–A2 del lado de VCC (sección 3)</td></tr>
+        <tr><td class="pin">1</td><td>Placa de 8 relés de 5 V con optoacoplador (JQC-3FF-S-Z)</td><td class="soft">Se cablean las 8; el firmware hoy usa IN1–IN4. Activa por LOW</td></tr>
+        <tr><td class="pin">1</td><td>DHT22 / AM2302</td><td class="soft">Temperatura y humedad del aire</td></tr>
+        <tr><td class="pin">1</td><td>DS18B20 en sonda</td><td class="soft">Temperatura</td></tr>
+        <tr><td class="pin">1</td><td>Resistencia de 4,7 kΩ</td><td class="soft">Pull-up de la DS18B20 (obligatoria). Si no tenés: una de 5,1 kΩ, dos de 10 kΩ en paralelo (5 kΩ), o cualquier valor de 2 a 5,1 kΩ</td></tr>
+        <tr><td class="pin">1</td><td>Resistencia de 10 kΩ</td><td class="soft">Pull-up del DHT22 (si no la trae; si no sabés, ponela)</td></tr>
+        <tr><td class="pin">1</td><td>Tiny RTC (DS1307) con pila — opcional</td><td class="soft">Necesita modificaciones: ver paso 7</td></tr>
+        <tr><td class="pin">—</td><td>Cables dupont macho-macho, hembra-macho y 8 hembra-hembra, tester</td><td class="soft"></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <!-- ───────────── 2. Alimentación ───────────── -->
+  <section>
+    <h2><span class="step-num">2</span>Alimentación: los dos rieles</h2>
+    <p class="desc">
+      El riel de arriba es de <strong>3,3 V</strong> y lo alimenta el NodeMCU: ahí van todo lo que habla con el ESP
+      (módulo PCF8574 y sensores). El de abajo es de <strong>5 V</strong> y lo alimenta la MB102: ahí van las bobinas de los
+      relés y el reloj. Los GND de los dos rieles quedan unidos a través de la MB102.
+    </p>
+    <div class="diagram-wrap">
+<svg viewBox="0 0 900 330" role="img" aria-label="Alimentación del protoboard">
+  <!-- rieles -->
+  <path class="rail s-gnd" d="M140 50 H880"/>
+  <path class="rail s-v33" d="M166 76 H880"/>
+  <path class="rail s-v5" d="M140 254 H880"/>
+  <path class="rail s-gnd" d="M140 280 H880"/>
+  <text class="t-pin" x="160" y="43">− GND</text>
+  <text class="t-pin" x="180" y="69" style="fill:var(--w-v33)">+ 3V3 (desde el NodeMCU)</text>
+  <text class="t-pin" x="160" y="247" style="fill:var(--w-v5)">+ 5 V (desde la MB102)</text>
+  <text class="t-pin" x="160" y="299">− GND</text>
+
+  <!-- MB102 -->
+  <rect class="blk" x="20" y="24" width="120" height="282" rx="8"/>
+  <text class="t-title" x="80" y="140" text-anchor="middle">Fuente</text>
+  <text class="t-title" x="80" y="157" text-anchor="middle">MB102</text>
+  <text class="t-sub" x="80" y="178" text-anchor="middle">entrada 7,5–9 V</text>
+  <text class="t-sub" x="80" y="193" text-anchor="middle">llave ON/OFF</text>
+  <text class="t-pin" x="132" y="54" text-anchor="end">GND</text>
+  <circle cx="140" cy="50" r="4" class="f-gnd"/>
+  <text class="t-warn" x="132" y="80" text-anchor="end">OFF</text>
+  <path class="w" style="stroke:var(--warn)" d="M146 70 l10 12 M156 70 l-10 12"/>
+  <text class="t-sub" x="80" y="100" text-anchor="middle">jumper de arriba</text>
+  <text class="t-pin" x="132" y="258" text-anchor="end">5V</text>
+  <circle cx="140" cy="254" r="4" class="f-v5"/>
+  <text class="t-sub" x="80" y="232" text-anchor="middle">jumper de abajo</text>
+  <text class="t-pin" x="132" y="284" text-anchor="end">GND</text>
+  <circle cx="140" cy="280" r="4" class="f-gnd"/>
+
+  <!-- NodeMCU -->
+  <rect class="board" x="300" y="112" width="140" height="104" rx="8"/>
+  <text class="t-board" x="370" y="162" text-anchor="middle">NodeMCU</text>
+  <text class="t-board-s" x="370" y="186" text-anchor="middle">USB → PC</text>
+  <rect class="usb" x="353" y="198" width="34" height="10" rx="2"/>
+  <rect class="pinbox" x="315" y="102" width="46" height="20" rx="3"/>
+  <text class="t-pin" x="338" y="116" text-anchor="middle">3V3</text>
+  <rect class="pinbox" x="379" y="102" width="46" height="20" rx="3"/>
+  <text class="t-pin" x="402" y="116" text-anchor="middle">GND</text>
+  <path class="w s-v33" d="M338 102 V76"/><circle cx="338" cy="76" r="3.5" class="f-v33"/>
+  <path class="w s-gnd" d="M402 102 V50"/><circle cx="402" cy="50" r="3.5" class="f-gnd"/>
+
+  <!-- consumidores de 3V3 -->
+  <rect class="blk" x="490" y="112" width="110" height="48" rx="6"/>
+  <text class="t-title" x="545" y="133" text-anchor="middle">PCF8574</text>
+  <text class="t-sub" x="545" y="150" text-anchor="middle">VCC · GND</text>
+  <path class="w s-v33" d="M520 112 V76"/><circle cx="520" cy="76" r="3.5" class="f-v33"/>
+  <path class="w s-gnd" d="M570 112 V50"/><circle cx="570" cy="50" r="3.5" class="f-gnd"/>
+
+  <rect class="blk" x="630" y="112" width="110" height="48" rx="6"/>
+  <text class="t-title" x="685" y="133" text-anchor="middle">DS18B20</text>
+  <text class="t-sub" x="685" y="150" text-anchor="middle">+ 4,7 kΩ</text>
+  <path class="w s-v33" d="M660 112 V76"/><circle cx="660" cy="76" r="3.5" class="f-v33"/>
+  <path class="w s-gnd" d="M710 112 V50"/><circle cx="710" cy="50" r="3.5" class="f-gnd"/>
+
+  <rect class="blk" x="770" y="112" width="110" height="48" rx="6"/>
+  <text class="t-title" x="825" y="133" text-anchor="middle">DHT22</text>
+  <text class="t-sub" x="825" y="150" text-anchor="middle">+ 10 kΩ</text>
+  <path class="w s-v33" d="M800 112 V76"/><circle cx="800" cy="76" r="3.5" class="f-v33"/>
+  <path class="w s-gnd" d="M850 112 V50"/><circle cx="850" cy="50" r="3.5" class="f-gnd"/>
+
+  <!-- consumidores de 5 V -->
+  <rect class="blk opt" x="490" y="182" width="130" height="48" rx="6"/>
+  <text class="t-title" x="555" y="203" text-anchor="middle">RTC (opcional)</text>
+  <text class="t-sub" x="555" y="220" text-anchor="middle">VCC · GND</text>
+  <path class="w s-v5 opt-w" d="M525 230 V254"/><circle cx="525" cy="254" r="3.5" class="f-v5"/>
+  <path class="w s-gnd opt-w" d="M585 230 V280"/><circle cx="585" cy="280" r="3.5" class="f-gnd"/>
+
+  <rect class="blk" x="680" y="182" width="200" height="48" rx="6"/>
+  <text class="t-title" x="780" y="203" text-anchor="middle">Placa de 8 relés</text>
+  <text class="t-sub" x="780" y="220" text-anchor="middle">VCC · GND · jumper JD-VCC puesto</text>
+  <path class="w s-v5" d="M720 230 V254"/><circle cx="720" cy="254" r="3.5" class="f-v5"/>
+  <path class="w s-gnd" d="M840 230 V280"/><circle cx="840" cy="280" r="3.5" class="f-gnd"/>
+</svg>
+    </div>
+    <p class="danger"><strong>El jumper de arriba de la MB102 va en OFF.</strong> Si queda en 5V, le mete 5 V al pin 3V3 del
+      NodeMCU y lo quema (y a los sensores). Antes de pinchar nada, medí con el tester: riel de arriba 0 V, riel de abajo 5 V.</p>
+    <p class="warning"><strong>Orden de encendido:</strong> primero el NodeMCU (USB) y después la llave de la MB102; para apagar,
+      al revés. Con la MB102 prendida y el NodeMCU apagado, la corriente de los módulos de relé puede entrar por el
+      PCF8574 sin alimentar y hacer saltar algún relé.</p>
+    <p class="note">¿Por qué no todo del USB? Las 4 bobinas suman unos 300 mA, más los picos del Wi-Fi: un puerto USB no
+      alcanza y el ESP se reinicia al conmutar. Si algún día se prenden más de 4 a la vez (las 8 bobinas son unos
+      600 mA), el regulador de la MB102 no da: la placa de relés pasa a una fuente de 5 V y 2 A propia, con su GND
+      unido al resto.</p>
+  </section>
+
+  <!-- ───────────── 3. Señales ───────────── -->
+  <section>
+    <h2><span class="step-num">3</span>Conexiones de señales</h2>
+    <p class="desc">
+      Las etiquetas de color dentro de cada bloque (<span style="color:var(--w-v33)">3V3</span>,
+      <span style="color:var(--w-v5)">5V</span>, GND) indican a qué riel del paso 2 va ese pin.
+      Los cables dibujados son los que van al NodeMCU o entre módulos.
+    </p>
+    <div class="diagram-wrap">
+<svg viewBox="0 0 900 770" role="img" aria-label="Conexiones de señales">
+  <!-- NodeMCU -->
+  <rect class="board" x="30" y="30" width="140" height="540" rx="8"/>
+  <text class="t-board" x="100" y="58" text-anchor="middle">NodeMCU v2</text>
+  <rect class="pinbox" x="124" y="124" width="46" height="20" rx="3"/>
+  <text class="t-pin" x="147" y="138" text-anchor="middle">D4</text>
+  <text class="t-board-s" x="118" y="138" text-anchor="end">GPIO2</text>
+  <rect class="pinbox" x="124" y="274" width="46" height="20" rx="3"/>
+  <text class="t-pin" x="147" y="288" text-anchor="middle">D5</text>
+  <text class="t-board-s" x="118" y="288" text-anchor="end">GPIO14</text>
+  <rect class="pinbox" x="124" y="424" width="46" height="20" rx="3"/>
+  <text class="t-pin" x="147" y="438" text-anchor="middle">D2</text>
+  <text class="t-board-s" x="118" y="438" text-anchor="end">SDA</text>
+  <rect class="pinbox" x="124" y="448" width="46" height="20" rx="3"/>
+  <text class="t-pin" x="147" y="462" text-anchor="middle">D1</text>
+  <text class="t-board-s" x="118" y="462" text-anchor="end">SCL</text>
+  <text class="t-board-s" x="100" y="340" text-anchor="middle">3V3 y GND:</text>
+  <text class="t-board-s" x="100" y="354" text-anchor="middle">a los rieles</text>
+  <text class="t-board-s" x="100" y="546" text-anchor="middle">USB → PC</text>
+  <rect class="usb" x="83" y="552" width="34" height="10" rx="2"/>
+
+  <!-- DS18B20 -->
+  <rect class="blk" x="360" y="30" width="200" height="124" rx="7"/>
+  <text class="t-title" x="460" y="50" text-anchor="middle">DS18B20</text>
+  <text class="t-sub" x="460" y="66" text-anchor="middle">Sonda · 1-Wire</text>
+  <circle cx="360" cy="86" r="4" class="f-v33"/><text class="t-pin" x="372" y="90">VDD</text>
+  <rect x="408" y="78" width="34" height="16" rx="8" class="f-v33"/><text class="t-pill" x="425" y="90" text-anchor="middle">3V3</text>
+  <text class="t-sub" x="548" y="90" text-anchor="end">rojo *</text>
+  <circle cx="360" cy="110" r="4" class="f-gnd"/><text class="t-pin" x="372" y="114">GND</text>
+  <rect x="408" y="102" width="38" height="16" rx="8" class="f-gnd"/><text class="t-pill" x="427" y="114" text-anchor="middle">GND</text>
+  <text class="t-sub" x="548" y="114" text-anchor="end">negro *</text>
+  <circle cx="360" cy="134" r="4" class="f-data"/><text class="t-pin" x="372" y="138">DATA</text>
+  <text class="t-sub" x="548" y="138" text-anchor="end">amarillo *</text>
+
+  <!-- DHT22 -->
+  <rect class="blk" x="360" y="180" width="200" height="124" rx="7"/>
+  <text class="t-title" x="460" y="200" text-anchor="middle">DHT22 (AM2302)</text>
+  <text class="t-sub" x="460" y="216" text-anchor="middle">Aire · temperatura y humedad</text>
+  <circle cx="360" cy="236" r="4" class="f-v33"/><text class="t-pin" x="372" y="240">VCC</text>
+  <rect x="408" y="228" width="34" height="16" rx="8" class="f-v33"/><text class="t-pill" x="425" y="240" text-anchor="middle">3V3</text>
+  <circle cx="360" cy="260" r="4" class="f-gnd"/><text class="t-pin" x="372" y="264">GND</text>
+  <rect x="408" y="252" width="38" height="16" rx="8" class="f-gnd"/><text class="t-pill" x="427" y="264" text-anchor="middle">GND</text>
+  <circle cx="360" cy="284" r="4" class="f-data"/><text class="t-pin" x="372" y="288">DATA</text>
+
+  <!-- Módulo PCF8574 -->
+  <rect class="blk" x="360" y="330" width="200" height="245" rx="7"/>
+  <text class="t-title" x="460" y="350" text-anchor="middle">Módulo PCF8574</text>
+  <text class="t-sub" x="460" y="366" text-anchor="middle">I²C 0x27 · jumpers A0–A2 a VCC</text>
+  <circle cx="360" cy="386" r="4" class="f-v33"/><text class="t-pin" x="372" y="390">VCC</text>
+  <rect x="408" y="378" width="34" height="16" rx="8" class="f-v33"/><text class="t-pill" x="425" y="390" text-anchor="middle">3V3</text>
+  <circle cx="360" cy="410" r="4" class="f-gnd"/><text class="t-pin" x="372" y="414">GND</text>
+  <rect x="408" y="402" width="38" height="16" rx="8" class="f-gnd"/><text class="t-pill" x="427" y="414" text-anchor="middle">GND</text>
+  <circle cx="360" cy="434" r="4" class="f-sda"/><text class="t-pin" x="372" y="438">SDA</text>
+  <circle cx="360" cy="458" r="4" class="f-scl"/><text class="t-pin" x="372" y="462">SCL</text>
+  <circle cx="560" cy="386" r="4" class="f-ctl"/><text class="t-pin" x="548" y="390" text-anchor="end">P0</text>
+  <circle cx="560" cy="410" r="4" class="f-ctl"/><text class="t-pin" x="548" y="414" text-anchor="end">P1</text>
+  <circle cx="560" cy="434" r="4" class="f-ctl"/><text class="t-pin" x="548" y="438" text-anchor="end">P2</text>
+  <circle cx="560" cy="458" r="4" class="f-ctl"/><text class="t-pin" x="548" y="462" text-anchor="end">P3</text>
+  <circle cx="560" cy="482" r="4" class="f-ctl"/><text class="t-pin" x="548" y="486" text-anchor="end">P4</text>
+  <circle cx="560" cy="506" r="4" class="f-ctl"/><text class="t-pin" x="548" y="510" text-anchor="end">P5</text>
+  <circle cx="560" cy="530" r="4" class="f-ctl"/><text class="t-pin" x="548" y="534" text-anchor="end">P6</text>
+  <circle cx="560" cy="554" r="4" class="f-ctl"/><text class="t-pin" x="548" y="558" text-anchor="end">P7</text>
+
+  <!-- RTC opcional -->
+  <rect class="blk opt" x="360" y="595" width="200" height="148" rx="7"/>
+  <text class="t-title" x="460" y="615" text-anchor="middle">RTC DS1307 · Tiny RTC</text>
+  <text class="t-sub" x="460" y="631" text-anchor="middle">Opcional · I²C 0x68 · ver paso 7</text>
+  <circle cx="360" cy="651" r="4" class="f-v5"/><text class="t-pin" x="372" y="655">VCC</text>
+  <rect x="408" y="643" width="28" height="16" rx="8" class="f-v5"/><text class="t-pill" x="422" y="655" text-anchor="middle">5V</text>
+  <circle cx="360" cy="675" r="4" class="f-gnd"/><text class="t-pin" x="372" y="679">GND</text>
+  <rect x="408" y="667" width="38" height="16" rx="8" class="f-gnd"/><text class="t-pill" x="427" y="679" text-anchor="middle">GND</text>
+  <circle cx="360" cy="699" r="4" class="f-sda"/><text class="t-pin" x="372" y="703">SDA</text>
+  <circle cx="360" cy="723" r="4" class="f-scl"/><text class="t-pin" x="372" y="727">SCL</text>
+
+  <!-- Relés -->
+  <rect class="blk" x="700" y="330" width="180" height="316" rx="7"/>
+  <text class="t-title" x="790" y="350" text-anchor="middle">Placa de 8 relés</text>
+  <text class="t-sub" x="790" y="366" text-anchor="middle">Usa IN1–IN4 · activa por LOW</text>
+  <circle cx="700" cy="386" r="4" class="f-v5"/><text class="t-pin" x="712" y="390">VCC</text>
+  <rect x="748" y="378" width="28" height="16" rx="8" class="f-v5"/><text class="t-pill" x="762" y="390" text-anchor="middle">5V</text>
+  <circle cx="700" cy="410" r="4" class="f-gnd"/><text class="t-pin" x="712" y="414">GND</text>
+  <rect x="748" y="402" width="38" height="16" rx="8" class="f-gnd"/><text class="t-pill" x="767" y="414" text-anchor="middle">GND</text>
+  <circle cx="700" cy="434" r="4" class="f-ctl"/><text class="t-pin" x="712" y="438">IN1</text><text class="t-sub" x="744" y="438">Electroválvula 1</text>
+  <circle cx="700" cy="458" r="4" class="f-ctl"/><text class="t-pin" x="712" y="462">IN2</text><text class="t-sub" x="744" y="462">Electroválvula 2</text>
+  <circle cx="700" cy="482" r="4" class="f-ctl"/><text class="t-pin" x="712" y="486">IN3</text><text class="t-sub" x="744" y="486">Bomba (tanque)</text>
+  <circle cx="700" cy="506" r="4" class="f-ctl"/><text class="t-pin" x="712" y="510">IN4</text><text class="t-sub" x="744" y="510">Ventilación</text>
+  <circle cx="700" cy="530" r="4" class="f-ctl"/><text class="t-pin" x="712" y="534">IN5</text><text class="t-sub" x="744" y="534">reserva</text>
+  <circle cx="700" cy="554" r="4" class="f-ctl"/><text class="t-pin" x="712" y="558">IN6</text><text class="t-sub" x="744" y="558">reserva</text>
+  <circle cx="700" cy="578" r="4" class="f-ctl"/><text class="t-pin" x="712" y="582">IN7</text><text class="t-sub" x="744" y="582">reserva</text>
+  <circle cx="700" cy="602" r="4" class="f-ctl"/><text class="t-pin" x="712" y="606">IN8</text><text class="t-sub" x="744" y="606">reserva</text>
+  <text class="t-sub" x="790" y="632" text-anchor="middle">COM / NO → lado de 220 V</text>
+
+  <!-- cables: sensores -->
+  <path class="w s-data" d="M170 134 H360"/>
+  <circle cx="240" cy="134" r="3.5" class="f-data"/>
+  <path class="w s-data" d="M240 134 V120"/>
+  <rect class="res" x="233" y="84" width="14" height="36" rx="2"/>
+  <path class="w s-v33" d="M240 84 V74"/>
+  <rect x="223" y="58" width="34" height="16" rx="8" class="f-v33"/><text class="t-pill" x="240" y="70" text-anchor="middle">3V3</text>
+  <text class="t-sub" x="254" y="106">4,7 kΩ</text>
+
+  <path class="w s-data" d="M170 284 H360"/>
+  <circle cx="240" cy="284" r="3.5" class="f-data"/>
+  <path class="w s-data" d="M240 284 V270"/>
+  <rect class="res" x="233" y="234" width="14" height="36" rx="2"/>
+  <path class="w s-v33" d="M240 234 V224"/>
+  <rect x="223" y="208" width="34" height="16" rx="8" class="f-v33"/><text class="t-pill" x="240" y="220" text-anchor="middle">3V3</text>
+  <text class="t-sub" x="254" y="256">10 kΩ</text>
+
+  <!-- cables: I²C -->
+  <path class="w s-sda" d="M170 434 H360"/>
+  <circle cx="310" cy="434" r="3.5" class="f-sda"/>
+  <path class="w s-sda opt-w" d="M310 434 V699 H360"/>
+  <path class="w s-scl" d="M170 458 H360"/>
+  <circle cx="290" cy="458" r="3.5" class="f-scl"/>
+  <path class="w s-scl opt-w" d="M290 458 V723 H360"/>
+
+  <!-- cables: PCF → relés (P0→IN1 … P7→IN8) -->
+  <path class="w s-ctl" d="M560 386 H685 V434 H700"/>
+  <path class="w s-ctl" d="M560 410 H670 V458 H700"/>
+  <path class="w s-ctl" d="M560 434 H655 V482 H700"/>
+  <path class="w s-ctl" d="M560 458 H640 V506 H700"/>
+  <path class="w s-ctl" d="M560 482 H625 V530 H700"/>
+  <path class="w s-ctl" d="M560 506 H610 V554 H700"/>
+  <path class="w s-ctl" d="M560 530 H595 V578 H700"/>
+  <path class="w s-ctl" d="M560 554 H580 V602 H700"/>
+</svg>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Desde</th><th>Hacia</th><th>Notas</th></tr></thead>
+      <tbody>
+        <tr><td class="pin">NodeMCU D2</td><td>PCF8574 SDA (y RTC SDA)</td><td class="soft">Bus I²C</td></tr>
+        <tr><td class="pin">NodeMCU D1</td><td>PCF8574 SCL (y RTC SCL)</td><td class="soft">Bus I²C</td></tr>
+        <tr><td class="pin">PCF8574 P0</td><td>Relé 1 IN — electroválvula 1</td><td class="soft">Canal 1 del timer</td></tr>
+        <tr><td class="pin">PCF8574 P1</td><td>Relé 2 IN — electroválvula 2</td><td class="soft">Canal 2</td></tr>
+        <tr><td class="pin">PCF8574 P2</td><td>Relé 3 IN — bomba</td><td class="soft">Canal 3</td></tr>
+        <tr><td class="pin">PCF8574 P3</td><td>Relé 4 IN — ventilación</td><td class="soft">Canal 4</td></tr>
+        <tr><td class="pin">PCF8574 P4–P7</td><td>Relés 5–8 IN — reserva</td><td class="soft">Canales 5–8 cuando se agreguen al firmware</td></tr>
+        <tr><td class="pin">NodeMCU D4</td><td>DS18B20 DATA</td><td class="soft">+ 4,7 kΩ entre DATA y el riel de 3V3</td></tr>
+        <tr><td class="pin">NodeMCU D5</td><td>DHT22 DATA</td><td class="soft">+ 10 kΩ entre DATA y el riel de 3V3</td></tr>
+        <tr><td class="pin">VCC / GND</td><td>Al riel que marca cada bloque</td><td class="soft">PCF8574 y sensores a 3V3; relés y RTC a 5 V</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">* Colores típicos de la sonda DS18B20, pero cambian según el fabricante: confirmalos antes de enchufar.
+      Lo mismo con los cables del DHT22.</p>
+    <p class="note">El módulo PCF8574 saca sus 8 salidas, P0 a P7, en la tira amarilla, y van en orden a IN1–IN8.
+      Así no queda ningún relé colgando de un pin del NodeMCU: D6 y D7 quedan libres para el caudalímetro y el flotante.</p>
+    <h3 id="placas">Tu módulo PCF8574 y tu placa de 8 relés</h3>
+    <p class="desc">
+      El módulo girado 90° respecto de la foto, con la tira amarilla mirando al conector de la placa de relés:
+      así los 8 cables van paralelos y en orden, de P0 a IN1 hasta P7 a IN8. Los pines de las dos placas son machos,
+      así que entre ellas van 8 cables <strong>hembra-hembra</strong>; del conector de 4 del módulo al protoboard,
+      4 hembra-macho. El firmware hoy maneja IN1–IN4 y las otras quedan listas para cuando se agreguen.
+    </p>
+    <div class="diagram-wrap" id="fig-placas">
+<svg viewBox="0 0 900 620" role="img" aria-label="Módulo PCF8574 conectado a la placa de 8 relés">
+  <!-- Módulo PCF8574 girado 90°: conector de entrada arriba, tira P0–P7 mirando a la placa de relés -->
+  <rect x="200" y="96" width="140" height="380" rx="6" class="pcfb"/>
+  <rect x="220" y="104" width="100" height="16" rx="2" class="hdr"/>
+  <circle cx="234" cy="112" r="4" class="pinm"/>
+  <text class="t-hw" x="234" y="136" text-anchor="middle">SCL</text>
+  <circle cx="258" cy="112" r="4" class="pinm"/>
+  <text class="t-hw" x="258" y="136" text-anchor="middle">SDA</text>
+  <circle cx="282" cy="112" r="4" class="pinm"/>
+  <text class="t-hw" x="282" y="136" text-anchor="middle">GND</text>
+  <circle cx="306" cy="112" r="4" class="pinm"/>
+  <text class="t-hw" x="306" y="136" text-anchor="middle">VCC</text>
+  <path class="w s-scl" d="M234 104 V88 H150 V52"/>
+  <path class="w s-sda" d="M258 104 V78 H200 V52"/>
+  <path class="w s-gnd" d="M282 104 V52"/>
+  <path class="w s-v33" d="M306 104 V78 H340 V52"/>
+  <rect x="133" y="36" width="34" height="16" rx="8" class="f-scl"/><text class="t-pill" x="150" y="48" text-anchor="middle">D1</text>
+  <rect x="183" y="36" width="34" height="16" rx="8" class="f-sda"/><text class="t-pill" x="200" y="48" text-anchor="middle">D2</text>
+  <rect x="263" y="36" width="38" height="16" rx="8" class="f-gnd"/><text class="t-pill" x="282" y="48" text-anchor="middle">GND</text>
+  <rect x="323" y="36" width="34" height="16" rx="8" class="f-v33"/><text class="t-pill" x="340" y="48" text-anchor="middle">3V3</text>
+  <text class="t-sub" x="245" y="24" text-anchor="middle">SCL a D1 y SDA a D2 del NodeMCU · VCC al riel de 3,3 V, nunca a 5 V</text>
+  <rect x="226" y="196" width="56" height="132" rx="3" class="chip"/>
+  <text class="t-hw" x="254" y="266" text-anchor="middle" transform="rotate(-90 254 262)">PCF8574</text>
+  <rect x="318" y="189" width="22" height="176" rx="2" class="ypin"/>
+  <circle cx="329" cy="200" r="4.5" class="pinm"/>
+  <text class="t-hw b" x="310" y="204" text-anchor="end">P0</text>
+  <circle cx="329" cy="222" r="4.5" class="pinm"/>
+  <text class="t-hw b" x="310" y="226" text-anchor="end">P1</text>
+  <circle cx="329" cy="244" r="4.5" class="pinm"/>
+  <text class="t-hw b" x="310" y="248" text-anchor="end">P2</text>
+  <circle cx="329" cy="266" r="4.5" class="pinm"/>
+  <text class="t-hw b" x="310" y="270" text-anchor="end">P3</text>
+  <circle cx="329" cy="288" r="4.5" class="pinm"/>
+  <text class="t-hw b" x="310" y="292" text-anchor="end">P4</text>
+  <circle cx="329" cy="310" r="4.5" class="pinm"/>
+  <text class="t-hw b" x="310" y="314" text-anchor="end">P5</text>
+  <circle cx="329" cy="332" r="4.5" class="pinm"/>
+  <text class="t-hw b" x="310" y="336" text-anchor="end">P6</text>
+  <circle cx="329" cy="354" r="4.5" class="pinm"/>
+  <text class="t-hw b" x="310" y="358" text-anchor="end">P7</text>
+  <text class="t-hw" x="224" y="364" text-anchor="end">A0</text>
+  <circle cx="236" cy="360" r="3.5" class="pinm"/>
+  <circle cx="254" cy="360" r="3.5" class="pinm"/>
+  <circle cx="272" cy="360" r="3.5" class="pinm"/>
+  <rect x="246" y="352" width="34" height="16" rx="3" class="yjmp"/>
+  <text class="t-hw" x="224" y="386" text-anchor="end">A1</text>
+  <circle cx="236" cy="382" r="3.5" class="pinm"/>
+  <circle cx="254" cy="382" r="3.5" class="pinm"/>
+  <circle cx="272" cy="382" r="3.5" class="pinm"/>
+  <rect x="246" y="374" width="34" height="16" rx="3" class="yjmp"/>
+  <text class="t-hw" x="224" y="408" text-anchor="end">A2</text>
+  <circle cx="236" cy="404" r="3.5" class="pinm"/>
+  <circle cx="254" cy="404" r="3.5" class="pinm"/>
+  <circle cx="272" cy="404" r="3.5" class="pinm"/>
+  <rect x="246" y="396" width="34" height="16" rx="3" class="yjmp"/>
+  <rect x="220" y="446" width="100" height="16" rx="2" class="hdr"/>
+  <circle cx="234" cy="454" r="3.5" class="sock"/>
+  <text class="t-hw" x="234" y="438" text-anchor="middle">SCL</text>
+  <circle cx="258" cy="454" r="3.5" class="sock"/>
+  <text class="t-hw" x="258" y="438" text-anchor="middle">SDA</text>
+  <circle cx="282" cy="454" r="3.5" class="sock"/>
+  <text class="t-hw" x="282" y="438" text-anchor="middle">GND</text>
+  <circle cx="306" cy="454" r="3.5" class="sock"/>
+  <text class="t-hw" x="306" y="438" text-anchor="middle">VCC</text>
+  <text class="t-sub" x="190" y="196" text-anchor="end">La tira amarilla tiene P0 en una</text>
+  <text class="t-sub" x="190" y="211" text-anchor="end">punta y P7 en la otra: buscalo en</text>
+  <text class="t-sub" x="190" y="226" text-anchor="end">la serigrafía (puede estar del lado</text>
+  <text class="t-sub" x="190" y="241" text-anchor="end">de abajo). P0 va a IN1.</text>
+  <text class="t-sub" x="190" y="350" text-anchor="end">Jumpers A0–A2: los tres del</text>
+  <text class="t-sub" x="190" y="365" text-anchor="end">lado de VCC (dirección 0x27).</text>
+  <text class="t-sub" x="190" y="380" text-anchor="end">Con el tester: una de las dos</text>
+  <text class="t-sub" x="190" y="395" text-anchor="end">filas de afuera suena con el VCC</text>
+  <text class="t-sub" x="190" y="410" text-anchor="end">del conector de arriba: esa.</text>
+  <text class="t-sub" x="190" y="451" text-anchor="end">Salida para encadenar:</text>
+  <text class="t-sub" x="190" y="466" text-anchor="end">no se usa</text>
+  <!-- Placa de 8 relés, como en la foto: conector GND·IN1…IN8·VCC a la izquierda -->
+  <rect x="560" y="40" width="300" height="560" rx="6" class="relb"/>
+  <text class="t-rel" x="620" y="84" text-anchor="middle">8 Relay</text>
+  <text class="t-rel" x="620" y="100" text-anchor="middle">Module</text>
+  <rect x="576" y="166" width="18" height="222" rx="2" class="hdr"/>
+  <circle cx="585" cy="178" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="182">GND</text>
+  <circle cx="585" cy="200" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="204">IN1</text>
+  <circle cx="585" cy="222" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="226">IN2</text>
+  <circle cx="585" cy="244" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="248">IN3</text>
+  <circle cx="585" cy="266" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="270">IN4</text>
+  <circle cx="585" cy="288" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="292">IN5</text>
+  <circle cx="585" cy="310" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="314">IN6</text>
+  <circle cx="585" cy="332" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="336">IN7</text>
+  <circle cx="585" cy="354" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="358">IN8</text>
+  <circle cx="585" cy="376" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="380">VCC</text>
+  <rect x="680" y="52" width="120" height="58" rx="3" class="relay"/>
+  <text class="t-rel" x="740" y="85" text-anchor="middle">K1 · EV 1</text>
+  <rect x="812" y="54" width="30" height="54" rx="2" class="termb"/>
+  <circle cx="827" cy="64" r="5.5" class="pinm"/>
+  <circle cx="827" cy="81" r="5.5" class="pinm"/>
+  <circle cx="827" cy="98" r="5.5" class="pinm"/>
+  <rect x="680" y="120" width="120" height="58" rx="3" class="relay"/>
+  <text class="t-rel" x="740" y="153" text-anchor="middle">K2 · EV 2</text>
+  <rect x="812" y="122" width="30" height="54" rx="2" class="termb"/>
+  <circle cx="827" cy="132" r="5.5" class="pinm"/>
+  <circle cx="827" cy="149" r="5.5" class="pinm"/>
+  <circle cx="827" cy="166" r="5.5" class="pinm"/>
+  <rect x="680" y="188" width="120" height="58" rx="3" class="relay"/>
+  <text class="t-rel" x="740" y="221" text-anchor="middle">K3 · bomba</text>
+  <rect x="812" y="190" width="30" height="54" rx="2" class="termb"/>
+  <circle cx="827" cy="200" r="5.5" class="pinm"/>
+  <circle cx="827" cy="217" r="5.5" class="pinm"/>
+  <circle cx="827" cy="234" r="5.5" class="pinm"/>
+  <rect x="680" y="256" width="120" height="58" rx="3" class="relay"/>
+  <text class="t-rel" x="740" y="289" text-anchor="middle">K4 · ventilación</text>
+  <rect x="812" y="258" width="30" height="54" rx="2" class="termb"/>
+  <circle cx="827" cy="268" r="5.5" class="pinm"/>
+  <circle cx="827" cy="285" r="5.5" class="pinm"/>
+  <circle cx="827" cy="302" r="5.5" class="pinm"/>
+  <rect x="680" y="324" width="120" height="58" rx="3" class="relay"/>
+  <text class="t-rel off" x="740" y="357" text-anchor="middle">K5 · reserva</text>
+  <rect x="812" y="326" width="30" height="54" rx="2" class="termb"/>
+  <circle cx="827" cy="336" r="5.5" class="pinm"/>
+  <circle cx="827" cy="353" r="5.5" class="pinm"/>
+  <circle cx="827" cy="370" r="5.5" class="pinm"/>
+  <rect x="680" y="392" width="120" height="58" rx="3" class="relay"/>
+  <text class="t-rel off" x="740" y="425" text-anchor="middle">K6 · reserva</text>
+  <rect x="812" y="394" width="30" height="54" rx="2" class="termb"/>
+  <circle cx="827" cy="404" r="5.5" class="pinm"/>
+  <circle cx="827" cy="421" r="5.5" class="pinm"/>
+  <circle cx="827" cy="438" r="5.5" class="pinm"/>
+  <rect x="680" y="460" width="120" height="58" rx="3" class="relay"/>
+  <text class="t-rel off" x="740" y="493" text-anchor="middle">K7 · reserva</text>
+  <rect x="812" y="462" width="30" height="54" rx="2" class="termb"/>
+  <circle cx="827" cy="472" r="5.5" class="pinm"/>
+  <circle cx="827" cy="489" r="5.5" class="pinm"/>
+  <circle cx="827" cy="506" r="5.5" class="pinm"/>
+  <rect x="680" y="528" width="120" height="58" rx="3" class="relay"/>
+  <text class="t-rel off" x="740" y="561" text-anchor="middle">K8 · reserva</text>
+  <rect x="812" y="530" width="30" height="54" rx="2" class="termb"/>
+  <circle cx="827" cy="540" r="5.5" class="pinm"/>
+  <circle cx="827" cy="557" r="5.5" class="pinm"/>
+  <circle cx="827" cy="574" r="5.5" class="pinm"/>
+  <rect x="576" y="508" width="18" height="68" rx="2" class="hdr"/>
+  <circle cx="585" cy="520" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="524">GND</text>
+  <circle cx="585" cy="542" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="546">VCC</text>
+  <circle cx="585" cy="564" r="4.5" class="pinm"/>
+  <text class="t-hw" x="602" y="568">JD-VCC</text>
+  <rect x="575" y="532" width="20" height="42" rx="3" class="jmp"/>
+  <path class="w" style="stroke:var(--ink-soft);stroke-width:1" d="M552 553 H570"/>
+  <text class="t-sub" x="548" y="549" text-anchor="end">jumper entre VCC y JD-VCC:</text>
+  <text class="t-sub" x="548" y="564" text-anchor="end">dejalo puesto</text>
+  <path class="w s-gnd" d="M579 178 H530 V112"/>
+  <rect x="511" y="96" width="38" height="16" rx="8" class="f-gnd"/><text class="t-pill" x="530" y="108" text-anchor="middle">GND</text>
+  <path class="w s-v5" d="M579 376 H520 V420"/>
+  <rect x="506" y="420" width="28" height="16" rx="8" class="f-v5"/><text class="t-pill" x="520" y="432" text-anchor="middle">5V</text>
+  <text class="t-sub" x="520" y="452" text-anchor="middle">riel de 5 V</text>
+  <text class="t-sub" x="520" y="466" text-anchor="middle">(MB102)</text>
+  <path class="w s-c1" style="stroke-width:3" d="M334 200 H578"/>
+  <path class="w s-c2" style="stroke-width:3" d="M334 222 H578"/>
+  <path class="w s-c3" style="stroke-width:3" d="M334 244 H578"/>
+  <path class="w s-c4" style="stroke-width:3" d="M334 266 H578"/>
+  <path class="w s-c5" style="stroke-width:3" d="M334 288 H578"/>
+  <path class="w s-c6" style="stroke-width:3" d="M334 310 H578"/>
+  <path class="w s-c7" style="stroke-width:3" d="M334 332 H578"/>
+  <path class="w s-c8" style="stroke-width:3" d="M334 354 H578"/>
+</svg>
+    </div>
+    <p class="note">El dibujo pone P0 en la punta del lado del conector de entrada. Si en tu placa está en la otra punta,
+      los cables se cruzan, pero la regla es la misma: P0 a IN1. La prueba del paso 4 de la sección 5 lo confirma: el
+      canal 1 tiene que hacer clic en el relé 1.</p>
+    <p class="note">Los jumpers A0–A2 eligen la dirección I²C. Los tres del lado de VCC dan 0x27, la que usa el firmware;
+      los tres del lado de GND, 0x20. Si te equivocás no se rompe nada: el log del paso 3 dice en qué dirección lo encontró.</p>
+    <p class="note">El conector hembra de la otra punta repite VCC, GND, SDA y SCL para encadenar otro módulo. No lo uses
+      para el RTC: ese VCC es de 3,3 V y el DS1307 necesita 5 V.</p>
+    <p class="note">Un cable de control en el pin equivocado tampoco rompe nada: ese relé no responde o queda prendido.
+      Lo único prohibido es llevar el VCC de la placa de relés (5 V) al módulo PCF8574 o al NodeMCU.</p>
+    <p class="note">En estas placas el LED de cada entrada va en serie con el optoacoplador, así que los 3,3 V del PCF8574
+      alcanzan para dejar el relé apagado del todo. La prueba del paso 4 lo confirma: con la salida apagada, el LED del
+      canal queda totalmente apagado. Mientras el firmware no use IN5–IN8, esos relés quedan apagados: el PCF8574
+      arranca con todas sus salidas en alto.</p>
+    <!-- /placas -->
+  </section>
+
+  <!-- ───────────── 4. 220 V ───────────── -->
+  <section>
+    <h2><span class="step-num">4</span>Lado de 220 V (fuera del protoboard)</h2>
+    <p class="desc">
+      Cada relé corta la fase de su carga: la fase entra por COM y sale por NO hacia la carga; el neutro va directo.
+      NC queda sin conectar, así con el relé en reposo (o la placa apagada) todo queda cortado.
+    </p>
+    <div class="diagram-wrap">
+<svg viewBox="0 0 900 370" role="img" aria-label="Conexión de 220 V a los relés">
+  <!-- buses -->
+  <text class="t-pin" x="30" y="44" style="fill:var(--w-l)">L (fase)</text>
+  <path class="w s-l" d="M30 60 H110"/>
+  <rect class="fuse" x="110" y="51" width="50" height="18" rx="3"/>
+  <text class="t-sub" x="135" y="88" text-anchor="middle">fusible</text>
+  <path class="w s-l" d="M160 60 H800"/>
+  <text class="t-pin" x="30" y="352" style="fill:var(--w-n)">N (neutro)</text>
+  <path class="w s-n" d="M30 330 H800"/>
+
+  <!-- relé 1 -->
+  <path class="w s-l" d="M260 60 V112"/><circle cx="260" cy="60" r="3.5" class="f-l"/>
+  <rect class="blk" x="200" y="96" width="120" height="96" rx="6"/>
+  <text class="t-sub" x="208" y="110">Relé 1 · IN1</text>
+  <circle class="term" cx="260" cy="122" r="5"/><text class="t-pin" x="250" y="126" text-anchor="end">COM</text>
+  <path class="blade" d="M262 126 L282 160"/>
+  <circle class="term" cx="260" cy="170" r="5"/><text class="t-pin" x="250" y="174" text-anchor="end">NO</text>
+  <text class="t-sub" x="314" y="186" text-anchor="end">NC libre</text>
+  <path class="w s-l" d="M260 175 V216"/>
+  <rect class="blk" x="195" y="216" width="130" height="46" rx="6"/>
+  <text class="t-title" x="260" y="236" text-anchor="middle">Electroválvula 1</text>
+  <text class="t-sub" x="260" y="252" text-anchor="middle">agua corriente</text>
+  <path class="w s-n" d="M260 262 V330"/><circle cx="260" cy="330" r="3.5" class="f-n"/>
+
+  <!-- relé 2 -->
+  <path class="w s-l" d="M440 60 V112"/><circle cx="440" cy="60" r="3.5" class="f-l"/>
+  <rect class="blk" x="380" y="96" width="120" height="96" rx="6"/>
+  <text class="t-sub" x="388" y="110">Relé 2 · IN2</text>
+  <circle class="term" cx="440" cy="122" r="5"/><text class="t-pin" x="430" y="126" text-anchor="end">COM</text>
+  <path class="blade" d="M442 126 L462 160"/>
+  <circle class="term" cx="440" cy="170" r="5"/><text class="t-pin" x="430" y="174" text-anchor="end">NO</text>
+  <text class="t-sub" x="494" y="186" text-anchor="end">NC libre</text>
+  <path class="w s-l" d="M440 175 V216"/>
+  <rect class="blk" x="375" y="216" width="130" height="46" rx="6"/>
+  <text class="t-title" x="440" y="236" text-anchor="middle">Electroválvula 2</text>
+  <text class="t-sub" x="440" y="252" text-anchor="middle">agua corriente</text>
+  <path class="w s-n" d="M440 262 V330"/><circle cx="440" cy="330" r="3.5" class="f-n"/>
+
+  <!-- relé 3 -->
+  <path class="w s-l" d="M620 60 V112"/><circle cx="620" cy="60" r="3.5" class="f-l"/>
+  <rect class="blk" x="560" y="96" width="120" height="96" rx="6"/>
+  <text class="t-sub" x="568" y="110">Relé 3 · IN3</text>
+  <circle class="term" cx="620" cy="122" r="5"/><text class="t-pin" x="610" y="126" text-anchor="end">COM</text>
+  <path class="blade" d="M622 126 L642 160"/>
+  <circle class="term" cx="620" cy="170" r="5"/><text class="t-pin" x="610" y="174" text-anchor="end">NO</text>
+  <text class="t-sub" x="674" y="186" text-anchor="end">NC libre</text>
+  <path class="w s-l" d="M620 175 V216"/>
+  <rect class="blk" x="555" y="216" width="130" height="46" rx="6"/>
+  <text class="t-title" x="620" y="236" text-anchor="middle">Bomba</text>
+  <text class="t-sub" x="620" y="252" text-anchor="middle">tanque de fertilización</text>
+  <path class="w s-n" d="M620 262 V330"/><circle cx="620" cy="330" r="3.5" class="f-n"/>
+
+  <!-- relé 4 -->
+  <path class="w s-l" d="M800 60 V112"/>
+  <rect class="blk" x="740" y="96" width="120" height="96" rx="6"/>
+  <text class="t-sub" x="748" y="110">Relé 4 · IN4</text>
+  <circle class="term" cx="800" cy="122" r="5"/><text class="t-pin" x="790" y="126" text-anchor="end">COM</text>
+  <path class="blade" d="M802 126 L822 160"/>
+  <circle class="term" cx="800" cy="170" r="5"/><text class="t-pin" x="790" y="174" text-anchor="end">NO</text>
+  <text class="t-sub" x="854" y="186" text-anchor="end">NC libre</text>
+  <path class="w s-l" d="M800 175 V216"/>
+  <rect class="blk" x="735" y="216" width="130" height="46" rx="6"/>
+  <text class="t-title" x="800" y="236" text-anchor="middle">Extractor</text>
+  <text class="t-sub" x="800" y="252" text-anchor="middle">ventilación</text>
+  <path class="w s-n" d="M800 262 V330"/>
+</svg>
+    </div>
+    <p class="danger"><strong>220 V nunca en el protoboard, y nada conectado a la red hasta que todo lo de baja tensión funcione (sección 5, pasos 1 a 8).</strong>
+      La cara de abajo de los módulos de relé tiene 220 V expuestos: montalos sobre algo aislante y no los toques
+      enchufados. Cable de 0,75–1 mm² para la red.</p>
+    <p class="note">Para encontrar COM y NO en la bornera del módulo: sin alimentar, con el tester en continuidad, COM–NC suena
+      y COM–NO no. COM suele ser la del medio.</p>
+    <p class="note">Si la bomba o el extractor tienen cable de tierra (verde-amarillo), va a la tierra de la instalación,
+      no a los relés. Si la línea de la bomba se junta con la del agua corriente, poné una válvula antirretorno del lado
+      de la red para que el fertilizante no vuelva a la cañería.</p>
+    <p class="note">Para la versión final: un filtro RC (snubber: resistencia de 100 Ω, ½–1 W, en serie con un capacitor
+      de 100 nF <strong>clase X2</strong>) en paralelo con la bomba y con el extractor, que son motores: entre el cable que
+      sale de NO y el neutro de esa carga. Reduce el chisporroteo de los contactos y el ruido que puede reiniciar el ESP.
+      Sobre la carga y no sobre los contactos: sobre COM–NO dejaría pasar unos 7 mA con el relé apagado, la carga
+      quedaría con tensión y el tester marcaría 220 V en NO. Para la prueba no hace falta.</p>
+  </section>
+
+  <!-- ───────────── 5. Paso a paso ───────────── -->
+  <section>
+    <h2><span class="step-num">5</span>Paso a paso, probando cada etapa</h2>
+    <ol class="steps">
+      <li><strong>Fuente y rieles.</strong>
+        Poné la MB102 en un extremo del protoboard: jumper de arriba en OFF, jumper de abajo en 5V. Enchufá el
+        transformador y prendé la llave.
+        <span class="check">el riel de abajo marca 5 V y el de arriba 0 V. Apagá la llave.</span></li>
+      <li><strong>NodeMCU y firmware.</strong>
+        Pinchá el NodeMCU, su 3V3 al + de arriba y su GND al − de arriba, y conectalo a la PC. Grabá firmware y página:
+        <pre>pio run -e ppc-riego -t upload -t uploadfs --upload-port /dev/ttyUSB0</pre>
+        <span class="check">el riel de arriba marca 3,3 V; en el monitor serie (115200) aparece <code>[RIEGO] Boot...</code>
+          y, por ahora, <code>PCF8574 not found at 0x27</code> seguido de <code>I2C devices found: none</code>
+          (todavía no está conectado).</span></li>
+      <li><strong>Módulo PCF8574.</strong>
+        Antes, los tres jumpers A0–A2 del lado de VCC (figura «Tu módulo PCF8574 y tu placa de 8 relés», en la sección 3).
+        Del conector de 4 machos: VCC y GND al riel de arriba, SDA a D2, SCL a D1. Reiniciá el NodeMCU.
+        <span class="check">el log dice <code>PCF8574 found at 0x27</code>. Si dice not found, la línea siguiente lista lo que
+          hay en el bus: <code>0x20</code> a <code>0x26</code> son jumpers en otra posición (pasalos los tres al otro lado);
+          <code>0x38</code> a <code>0x3F</code>, que el chip es un PCF8574A (avisá y se cambia en el firmware);
+          <code>none</code>, SDA y SCL invertidos o el módulo sin alimentar.</span></li>
+      <li><strong>Relés.</strong>
+        VCC y GND de la placa de relés al riel de abajo (5 V); IN1–IN8 a P0–P7 del módulo, en orden (figura «Tu módulo
+        PCF8574 y tu placa de 8 relés», en la sección 3). El jumper VCC–JD-VCC queda
+        puesto. Prendé primero el NodeMCU y después la MB102.
+        <span class="check">al prender la MB102 ningún relé salta (tampoco los de reserva, IN5–IN8). Desde la página local de la placa, cada salida hace clic en
+          su relé y prende su LED: la 1 en el relé 1 (si hace clic el 8, P0 está en la otra punta de la tira:
+          invertí el orden de los cables); apagada, el LED queda totalmente apagado (si queda prendido apenas, ese módulo no
+          sirve directo con 3,3 V: avisá).</span></li>
+      <li><strong>Sonda DS18B20.</strong>
+        VDD al riel de 3V3, GND al de GND, DATA a D4, y la resistencia de 4,7 kΩ entre D4 y el riel de 3V3 (o dos de
+        10 kΩ una al lado de la otra, cada una entre D4 y el riel: en paralelo dan 5 kΩ). Una sola de 10 kΩ no: suele
+        andar en la mesa y fallar de a ratos.
+        <span class="check">la página muestra la temperatura de la sonda; agarrala con la mano y tiene que subir.</span></li>
+      <li><strong>DHT22.</strong>
+        VCC al riel de 3V3, GND al de GND, DATA a D5, y la de 10 kΩ entre D5 y el riel de 3V3.
+        <span class="check">el log dice <code>[THM] Initial read OK</code>; echale el aliento y la humedad sube.</span></li>
+      <li><strong>Reloj (opcional).</strong>
+        Antes, modificá el Tiny RTC: sacale las dos resistencias que unen SDA y SCL con VCC (con el tester: continuidad
+        de un extremo a SDA o SCL y del otro a VCC; en tu módulo probablemente son R1 y R8, las <code>332</code>) —
+        el bus ya tiene pull-ups a 3,3 V (las del módulo PCF8574, si las trae, y las internas del ESP) y las del RTC
+        lo subirían a 5 V. Si la pila es CR2032 (no
+        recargable), sacá también el diodo D1. Después: VCC al riel de 5 V, GND, SDA a D2 y SCL a D1. Sin pila no
+        funciona bien.
+        <span class="check">el log dice <code>RTC found at 0x68</code>. Cortá el Wi-Fi, reiniciá, y la hora tiene que seguir bien.</span></li>
+      <li><strong>Nube.</strong>
+        Registrala con sus 4 salidas:
+        <pre>python3 infra/factory/board.py register --port /dev/ttyUSB0 --type full --outputs 4</pre>
+        <span class="check">aparece en línea en el portal y las salidas se controlan desde ahí.</span></li>
+      <li><strong>220 V.</strong>
+        Recién ahora, y fuera del protoboard, como en la sección 4. Probá primero una sola carga.</li>
+    </ol>
+  </section>
+
+  <footer>
+    Firmware: <code>src/devices/riego/main_riego.cpp</code> (env <code>ppc-riego</code>). Para módulos de relé activos por HIGH:
+    <code>-DPPC_RELAY_ACTIVE_LOW=0</code> en el env. Guía de todas las variantes: <code>docs/cableado-nodemcu.html</code>.
+  </footer>
+</main>
+</body>
+</html>
