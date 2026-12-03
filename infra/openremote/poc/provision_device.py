@@ -207,6 +207,12 @@ def device_attributes(agent_id, mac, outputs, device_type=None):
                                       # OpenRemote busca la clave en mayúsculas
                                       valueConverter={"ONLINE": True, "OFFLINE": False})),
     }
+    if device_type == "full":
+        # Placa con DHT22 y sonda DS18B20: la sonda publica con otros nombres
+        # para no pisar la temperatura del DHT (ver TempMqttAdapter)
+        attrs["probeTemperature"] = sensor("probeTemperature", "number", "$.probeTemperature",
+                                           '"probeTemperature"', "Temperatura de la sonda", ["celsius"])
+        attrs["probeOk"] = sensor("probeOk", "boolean", "$.probeOk", '"probeOk"', "Sonda OK")
     for i in range(outputs):
         # Lectura: estado reportado por la placa en info; la placa lo publica
         # al instante después de cada comando, así que se ve el estado real.
@@ -306,6 +312,9 @@ def main():
     ap.add_argument("mac", help="MAC de la placa sin separadores, p. ej. AABBCCDDEEFF")
     ap.add_argument("--name", help="nombre del asset (por defecto PPC <MAC>)")
     ap.add_argument("--outputs", type=int, default=2, help="cantidad de salidas digitales")
+    ap.add_argument("--vpd-rules", action="store_true",
+                    help="crear la regla de la PoC: con VPD alto prende la salida 1 (humidificador). "
+                         "Nunca en placas de riego: ahí la salida 1 es una electroválvula")
     ap.add_argument("--type", dest="device_type",
                     help="tipo de placa (board, full, timer, thm...). Si no se indica, se toma "
                          "del próximo mensaje de presencia de la placa")
@@ -348,7 +357,7 @@ def main():
         asset_id = asset["id"]
         print(f"Asset creado: {name} ({asset_id})")
 
-    if args.outputs >= 2:
+    if args.vpd_rules and args.outputs >= 2:
         ensure_rules(orc, asset_id, name)
 
 
