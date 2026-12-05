@@ -12,11 +12,27 @@ Pcf8574Bus::Pcf8574Bus(uint8_t address)
 bool Pcf8574Bus::begin(uint8_t sdaPin, uint8_t sclPin) {
     Wire.begin(sdaPin, sclPin);
 
-    Wire.beginTransmission(_address);
-    _present = (Wire.endTransmission() == 0);
+    if (_address == PCF8574_AUTO) {
+        // El primero que responda entre 0x20 y 0x27: el módulo puede venir con
+        // los jumpers A0-A2 en cualquier posición
+        for (uint8_t addr = 0x20; addr <= 0x27 && !_present; addr++) {
+            Wire.beginTransmission(addr);
+            if (Wire.endTransmission() == 0) {
+                _address = addr;
+                _present = true;
+            }
+        }
+    } else {
+        Wire.beginTransmission(_address);
+        _present = (Wire.endTransmission() == 0);
+    }
 
     if (!_present) {
-        logger.logf_P(LOG_ERR, PSTR("PCF8574 not found at 0x%02X (SDA=%d SCL=%d)"), _address, sdaPin, sclPin);
+        if (_address == PCF8574_AUTO) {
+            logger.logf_P(LOG_ERR, PSTR("PCF8574 not found at 0x20-0x27 (SDA=%d SCL=%d)"), sdaPin, sclPin);
+        } else {
+            logger.logf_P(LOG_ERR, PSTR("PCF8574 not found at 0x%02X (SDA=%d SCL=%d)"), _address, sdaPin, sclPin);
+        }
         // Listar lo que sí responde: un PCF en otra dirección (0x20-0x27, o
         // 0x38-0x3F si es PCF8574A) indica jumpers A0-A2 en otra posición;
         // un bus vacío, SDA/SCL invertidos o sin alimentación
@@ -45,6 +61,7 @@ bool Pcf8574Bus::begin(uint8_t sdaPin, uint8_t sclPin) {
 }
 
 bool Pcf8574Bus::writeShadow() {
+    if (_address == PCF8574_AUTO) return false;  // nunca se encontró el chip
     Wire.beginTransmission(_address);
     Wire.write(_shadow);
     uint8_t result = Wire.endTransmission();

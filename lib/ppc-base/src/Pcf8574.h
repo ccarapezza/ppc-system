@@ -4,6 +4,7 @@
 #include "DigitalOutput.h"
 
 #define PCF8574_ADDR 0x27  // Dirección del expansor (PCF8574 con A0-A2 en alto)
+#define PCF8574_AUTO 0x00  // Buscar el expansor en 0x20-0x27 (cualquier posición de A0-A2)
 
 /**
  * Bus compartido para un expansor I2C PCF8574.
@@ -16,6 +17,11 @@
  */
 class Pcf8574Bus {
 public:
+    /**
+     * @param address Dirección del chip, o PCF8574_AUTO para tomar el primero
+     *        que responda entre 0x20 y 0x27. No se buscan los PCF8574A
+     *        (0x38-0x3F): ahí está también la pantalla OLED (0x3C).
+     */
     explicit Pcf8574Bus(uint8_t address = PCF8574_ADDR);
 
     /**
@@ -34,7 +40,7 @@ public:
     void writePin(uint8_t bit, bool level);
 
     bool isPresent() const { return _present; }
-    uint8_t address() const { return _address; }
+    uint8_t address() const { return _address; }  // con PCF8574_AUTO, 0 hasta encontrarlo
 
 private:
     bool writeShadow();

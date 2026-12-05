@@ -6,17 +6,19 @@
 #include "TempModule.h"
 #include "OutputStorage.h"
 
-// Riego con timer + ventilación, armado en protoboard sobre un NodeMCU:
-// placa de 8 relés manejada por un módulo PCF8574 (expansor I²C de 8 salidas),
-// con 4 en uso (2 electroválvulas, bomba y ventilación) y 4 cableados de
-// reserva (ver RELAY_BITS), DHT22 (aire) y sonda DS18B20. Cableado:
-// docs/montaje-riego-protoboard.html y docs/cableado-nodemcu.html, variante
-// "Riego (protoboard)".
+// Riego con timer + ventilación sobre un NodeMCU: placa de 8 relés manejada por
+// un módulo PCF8574 (expansor I²C de 8 salidas), con 4 en uso (2 electroválvulas,
+// bomba y ventilación) y 4 cableados de reserva (ver RELAY_BITS), DHT22 (aire) y
+// sonda DS18B20. Sirve para las dos formas de armarlo, que usan los mismos pines:
+//  - protoboard: docs/montaje-riego-protoboard.html y docs/cableado-nodemcu.html,
+//    variante "Riego (protoboard)";
+//  - placa nueva: hardware/riego-nodemcu (bus I²C a 3,3 V, PCF8574 en J2, Tiny
+//    RTC en J9, DHT22 en J4, DS18B20 en J5; el caudalímetro de J6 todavía no
+//    tiene código).
 //
-// Cableado de relés en orden: P0 -> IN1 ... P7 -> IN8. Dirección 0x27, con los
-// tres jumpers A0-A2 del módulo del lado de VCC (con A0-A2 a GND sería 0x20:
-// Pcf8574Bus expander(0x20)). Si el chip no responde, el log lista lo que hay en
-// el bus I²C.
+// Cableado de relés en orden: P0 -> IN1 ... P7 -> IN8. La dirección del PCF8574
+// se busca sola entre 0x20 y 0x27 (jumpers A0-A2 en cualquier posición); el log
+// dice cuál encontró. Si no responde ninguno, lista lo que hay en el bus I²C.
 // RTC DS1307 opcional en el mismo bus: el Clock lo detecta solo y, sin él,
 // la hora sale de NTP.
 #define I2C_SDA_PIN D2  // GPIO4
@@ -44,7 +46,7 @@ static const int RELAY_COUNT = sizeof(RELAY_BITS) / sizeof(RELAY_BITS[0]);
 #endif
 
 PpcApplication app("PPC-RIEGO", "full");  // mismos módulos (timer + thm + temp) que la variante full
-Pcf8574Bus expander;                       // 0x27: jumpers A0-A2 del lado de VCC
+Pcf8574Bus expander(PCF8574_AUTO);         // 0x20-0x27, según los jumpers A0-A2
 DigitalOutput* outputs[RELAY_COUNT];
 
 void setup() {
