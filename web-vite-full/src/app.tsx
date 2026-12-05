@@ -9,6 +9,7 @@ import Timer from './page/timer';
 import ThmDashboard from './page/thm';
 import TempDashboard from './page/temp';
 import LinkCode from './page/linkCode';
+import Home from './page/home';
 
 /** fall-back route (handles unroutable URLs) */
 interface ErrorProps {
@@ -42,7 +43,7 @@ export function App() {
           <main class="w-full flex flex-grow overflow-auto">
             <div className="mx-auto w-full max-w-screen-xl px-4 py-6" id="main">
               <Router>
-                <Route path="/" component={WifiManager} />
+                <Route path="/" component={Home} />
                 <Route path="/wifi" component={WifiManager} />
                 <Route path="/clock" component={ClockSettings} />
                 <Route path="/link" component={LinkCode} />

@@ -49,7 +49,7 @@ const TempDashboard = () => {
 
     return (
         <div className="flex flex-col gap-4">
-            <Card title="Temperatura" icon="temperature-half" className="">
+            <Card title="Sonda de temperatura" icon="temperature-half" className="" rightContent={<span className="text-sm font-normal text-gray-500 dark:text-gray-400">Sensor DS18B20</span>}>
                 <div className="p-6 flex flex-col items-center">
                     <span className={`text-6xl font-bold ${data.sensorOk ? 'text-orange-500' : 'text-gray-400'}`}>
                         {data.sensorOk ? data.temperature.toFixed(1) : '--'}

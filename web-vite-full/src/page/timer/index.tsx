@@ -4,6 +4,7 @@ import { FontAwesomeIcon } from "../../components/FontAwesomeIcon"
 import DigitalPin from "../../components/DigitalPin";
 import Modal from "../../components/Modal";
 import Button from "../../components/Button";
+import { WEEK_ORDER, DAY_LABELS } from "../../lib/days";
 
 // Define interfaces for typed safety
 interface Alarm {
@@ -14,6 +15,11 @@ interface Alarm {
     enabled: boolean;
     extraParams: number[];
     daysOfWeek: boolean[];
+}
+
+interface OutputState {
+    id: number;
+    state: boolean;
 }
 
 export default function Timer() {
@@ -39,6 +45,20 @@ export default function Timer() {
     const onOffAlarmChannelRef = useRef<HTMLSelectElement>(null);
 
     const [mode, setMode] = useState<'auto'|'manual'>('auto');
+
+    // Salidas que maneja la placa (3 en el timer, 9 en la placa de riego...)
+    const [outputs, setOutputs] = useState<OutputState[] | null>(null);
+    const [outputsError, setOutputsError] = useState(false);
+    const channelCount = outputs && outputs.length > 0 ? outputs.length : 3;
+
+    useEffect(() => {
+        PpcApi.getDigitalOutputs().then((response: any) => {
+            setOutputs(Array.isArray(response?.outputs) ? response.outputs : []);
+        }).catch((err: any) => {
+            console.error(err);
+            setOutputsError(true);
+        });
+    }, []);
 
     const [showModal, setShowModal] = useState(false);
     const [showOnOffModal, setShowOnOffModal] = useState(false); // State for ON-OFF alarm modal
@@ -187,11 +207,11 @@ export default function Timer() {
             valid = false;
         }
         
-        if (isNaN(channel) || channel < 1 || channel > 3) {
+        if (isNaN(channel) || channel < 1 || channel > channelCount) {
             setError( (oldError: any) => {
                 return {
                     ...oldError,
-                    channel: "Channel must be a number between 1 and 3."
+                    channel: `El canal tiene que estar entre 1 y ${channelCount}.`
                 }
             })
             valid = false;
@@ -315,10 +335,10 @@ export default function Timer() {
             valid = false;
         }
         
-        if (isNaN(channel) || channel < 1 || channel > 3) {
+        if (isNaN(channel) || channel < 1 || channel > channelCount) {
             setError((oldError: any) => ({
                 ...oldError,
-                channel: "Channel must be a number between 1 and 3."
+                channel: `El canal tiene que estar entre 1 y ${channelCount}.`
             }));
             valid = false;
         }
@@ -434,8 +454,6 @@ export default function Timer() {
             });
     };
 
-    // Week day names for the UI
-    const weekDays = ["Lun", "Mar", "Mie", "Jue", "Vie", "Sab", "Dom"];
 
     const nextEvent = alarms.filter((alarm) => !alarm?.executed)[0] || null;
 
@@ -527,9 +545,15 @@ export default function Timer() {
 
                                     <div className={`flex w-full justify-between items-center px-4 mb-2 border rounded-md ${mode === 'auto' ? 'border-gray-200' : 'border-gray-700'}`}>
                                         <div className="w-fit">
-                                            <DigitalPin id={0} name="Sala 1" hideControl={mode === 'auto'} hideState={mode === 'manual'} />
-                                            <DigitalPin id={1} name="Sala 2" hideControl={mode === 'auto'} hideState={mode === 'manual'} />
-                                            <DigitalPin id={2} name="Sala 3" hideControl={mode === 'auto'} hideState={mode === 'manual'} />
+                                            {outputs === null && !outputsError &&
+                                                <div class="flex items-center gap-2 py-2"><FontAwesomeIcon icon="circle-notch" className="animate-spin" /> Leyendo salidas...</div>
+                                            }
+                                            {outputsError &&
+                                                <div class="py-2 text-red-500">No se pudieron leer las salidas de la placa.</div>
+                                            }
+                                            {outputs?.map((output) => (
+                                                <DigitalPin key={output.id} id={output.id} name={`Salida ${output.id + 1}`} initialState={output.state} hideControl={mode === 'auto'} hideState={mode === 'manual'} />
+                                            ))}
                                         </div>
                                         <button 
                                             type="button" 
@@ -654,7 +678,7 @@ export default function Timer() {
                                                                     <div className={"flex justify-between items-center gap-2 w-full"}>
                                                                         <span className="text-xl">{alarm.name}</span>
                                                                         <div className="text-sm text-gray-600 flex items-center gap-1 border-2 border-gray-200 px-2 rounded-md w-fit">
-                                                                            <span className={"px-2"}>Sala {alarm.extraParams[0]}</span>
+                                                                            <span className={"px-2"}>Salida {alarm.extraParams[0]}</span>
                                                                             <FontAwesomeIcon icon="right-long" />
                                                                             {alarm.extraParams[1] === 1 ?
                                                                                 <div id="currentState-on" class="flex align-center px-2 justify-center items-center">
@@ -677,7 +701,7 @@ export default function Timer() {
                                                                     {/* Display active days */}
                                                                     <div className="flex flex-wrap gap-1 my-1 items-center gap-2 text-xl">
                                                                         <FontAwesomeIcon icon="calendar" />
-                                                                        {weekDays.map((day, idx) => (
+                                                                        {WEEK_ORDER.map((idx) => (
                                                                             <span 
                                                                                 key={idx}
                                                                                 className={`text-xs px-1 py-0.5 rounded ${
@@ -686,7 +710,7 @@ export default function Timer() {
                                                                                         : 'bg-gray-100 text-gray-400'
                                                                                 }`}
                                                                             >
-                                                                                {day}
+                                                                                {DAY_LABELS[idx]}
                                                                             </span>
                                                                         ))}
                                                                     </div>
@@ -879,9 +903,9 @@ export default function Timer() {
                         </div>
                         
                         <div className="flex flex-nowrap justify-center gap-2 mb-3">
-                            {weekDays.map((day, index) => (
+                            {WEEK_ORDER.map((index) => (
                                 <button
-                                    key={day}
+                                    key={index}
                                     type="button"
                                     onClick={() => {
                                         const newDays = [...newAlarmDays];
@@ -894,7 +918,7 @@ export default function Timer() {
                                             : 'bg-gray-200 text-gray-700'
                                     }`}
                                 >
-                                    {day}
+                                    {DAY_LABELS[index]}
                                 </button>
                             ))}
                         </div>
@@ -1006,9 +1030,9 @@ export default function Timer() {
                         </p>
                         
                         <div className="flex flex-wrap gap-2">
-                            {selectedAlarm && weekDays.map((day, index) => (
+                            {selectedAlarm && WEEK_ORDER.map((index) => (
                                 <button
-                                    key={day}
+                                    key={index}
                                     type="button"
                                     onClick={() => {
                                         const newDays = [...selectedAlarm.daysOfWeek];
@@ -1024,7 +1048,7 @@ export default function Timer() {
                                             : 'bg-gray-200 text-gray-700'
                                     }`}
                                 >
-                                    {day}
+                                    {DAY_LABELS[index]}
                                 </button>
                             ))}
                         </div>
@@ -1138,9 +1162,9 @@ export default function Timer() {
                             id="onoff-alarm-channel"
                             className={`w-full p-2 border border-gray-300 rounded focus:outline-none focus:border-blue-500 ${error.channel ? 'border-red-500' : ''}`}
                         >
-                            <option value="1">Canal 1</option>
-                            <option value="2">Canal 2</option>
-                            <option value="3">Canal 3</option>
+                            {Array.from({ length: channelCount }, (_, i) => (
+                                <option key={i + 1} value={String(i + 1)}>Salida {i + 1}</option>
+                            ))}
                         </select>
                         {error.channel && (
                             <p className="text-red-500 text-xs italic mt-1">{error.channel}</p>
@@ -1157,7 +1181,7 @@ export default function Timer() {
                             </label>
                         </div>
                         <div className="flex flex-wrap gap-2 mt-2">
-                            {weekDays.map((day, index) => (
+                            {WEEK_ORDER.map((index) => (
                                 <button
                                     key={`onoff-day-${index}`}
                                     type="button"
@@ -1172,7 +1196,7 @@ export default function Timer() {
                                             : 'bg-gray-200 text-gray-700'
                                     }`}
                                 >
-                                    {day}
+                                    {DAY_LABELS[index]}
                                 </button>
                             ))}
                         </div>

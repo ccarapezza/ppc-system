@@ -7,6 +7,8 @@ interface DigitalPinProps {
     disabled?: boolean;
     hideControl?: boolean;
     hideState?: boolean;
+    // Estado ya leído (de /digital-outputs): no hace falta pedirlo de nuevo
+    initialState?: boolean;
 }
 
 type DigitalPinResponse = {
@@ -16,13 +18,14 @@ type DigitalPinResponse = {
     success: boolean;
 };
 
-const DigitalPin = ({id, name = `Pin id: ${id}`, disabled, hideControl, hideState}: DigitalPinProps) => {
-    const [state, setState] = useState<boolean>(false);
-    const [loading, setLoading] = useState<boolean>(true);
+const DigitalPin = ({id, name = `Pin id: ${id}`, disabled, hideControl, hideState, initialState}: DigitalPinProps) => {
+    const [state, setState] = useState<boolean>(initialState ?? false);
+    const [loading, setLoading] = useState<boolean>(initialState === undefined);
     const [error, setError] = useState<string | null>(null);
 
     // Fetch current state on component mount
     useEffect(() => {
+        if (initialState !== undefined) return;
         PpcApi.getDigitalOutput(id).then((response: DigitalPinResponse) => {
             if (response.success) {
                 setState(response.state);

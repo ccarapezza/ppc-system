@@ -19,6 +19,38 @@ const API_ENDPOINTS = {
     TEMP_READINGS: '/temp/readings',
 };
 
+// Error de la placa con su código: un 404 en una lectura quiere decir que la
+// placa no tiene ese módulo (por ejemplo, una placa sin sonda)
+export class HttpError extends Error {
+    status: number;
+    constructor(status: number, statusText: string) {
+        super(`HTTP ${status} ${statusText}`);
+        this.status = status;
+    }
+}
+
+async function getJson<T>(path: string): Promise<T> {
+    const response = await fetch(new URL(path, API_HOST));
+    if (!response.ok) throw new HttpError(response.status, response.statusText);
+    return response.json();
+}
+
+export interface DigitalOutputState {
+    id: number;
+    pin: number;
+    state: boolean;
+}
+
+export interface AlarmInfo {
+    name: string;
+    hour: number;
+    minute: number;
+    executed: boolean;
+    enabled: boolean;
+    extraParams: number[];   // [canal desde 1, 1 enciende / 0 apaga]
+    daysOfWeek: boolean[];   // índice 0 = domingo
+}
+
 export interface ThmReadings {
     temperature: number;
     humidity: number;
@@ -178,21 +210,17 @@ export class PpcApi {
     }
 
     static async getThmReadings(): Promise<ThmReadings> {
-        const url = new URL(API_ENDPOINTS.THM_READINGS, API_HOST);
-        const response = await fetch(url);
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status} ${response.statusText}`);
-        }
-        return response.json();
+        return getJson<ThmReadings>(API_ENDPOINTS.THM_READINGS);
     }
 
     static async getTempReadings(): Promise<TempReadings> {
-        const url = new URL(API_ENDPOINTS.TEMP_READINGS, API_HOST);
-        const response = await fetch(url);
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status} ${response.statusText}`);
-        }
-        return response.json();
+        return getJson<TempReadings>(API_ENDPOINTS.TEMP_READINGS);
+    }
+
+    // Todas las salidas que maneja la placa, con su estado
+    static async getOutputs(): Promise<DigitalOutputState[]> {
+        const body = await getJson<{ outputs?: DigitalOutputState[] }>(API_ENDPOINTS.GET_DIGITAL_OUTPUTS);
+        return body.outputs ?? [];
     }
 
     static async createAlarmOnOff(alarm: {
