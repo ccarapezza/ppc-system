@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Armado de prueba — PPC Riego</title>
+<!-- Página 3 del PDF de cada variante (la agrega armar_pdf.sh mientras este archivo exista).
+     Cuando la placa quede como el diseño: borrar este archivo, poner PRUEBA = None en
+     lamina/lamina.py y correr armar_pdf.sh. -->
+<style>
+  @page { size: A3 landscape; margin: 13mm 15mm; }
+  body { font: 11pt/1.42 "DejaVu Sans", Arial, sans-serif; color: #1c2420; margin: 0; }
+  h1 { font-size: 20pt; margin: 0 0 1mm; color: #b34700; }
+  .sub { color: #55635b; margin: 0 0 3mm; }
+  h2 { font-size: 13pt; margin: 5mm 0 2mm; color: #1f5f45; border-bottom: 1.5px solid #1f5f45; padding-bottom: .6mm; }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 1mm; }
+  th { text-align: left; font-size: 9.5pt; color: #55635b; padding: .8mm 1.4mm; border-bottom: 1px solid #c8d3cb; }
+  td { padding: 1mm 1.4mm; border-bottom: 1px solid #e3e8e4; vertical-align: top; }
+  td:first-child { font-weight: 700; white-space: nowrap; }
+  td.prueba { color: #b34700; font-weight: 600; }
+  td.cuando { color: #55635b; font-size: 10pt; }
+  ul { margin: 1mm 0 1mm; padding-left: 5mm; } li { margin: .5mm 0; }
+  .ojo { background: #fff4e5; border: 1px solid #f0c48a; border-radius: 2mm; padding: 2mm 3mm; margin: 2mm 0; }
+  .tres { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 9mm; }
+  b.n { color: #b34700; }
+</style>
+</head>
+<body>
+<h1>Armado de prueba — 4/12/2026</h1>
+<p class="sub">Placa PPC Riego, NodeMCU o ESP32-C3. Hasta conseguir lo que falta, la placa se arma así.
+Lo definitivo es lo de las páginas 1 y 2; en la lámina, lo que cambia está marcado en naranja.</p>
+
+<h2>Qué cambia</h2>
+<table>
+<tr><th>Parte</th><th>Lo que va (diseño)</th><th>Lo que ponés para la prueba</th><th>Se cambia cuando…</th></tr>
+<tr><td>Fuentes</td><td>PS1 HLK-PM01 (lógica) y PS2 HLK-5M05 (bobinas)</td>
+    <td class="prueba">Una fuente de 5 V externa para todo (punto 1)</td><td class="cuando">consigas las Hi-Link</td></tr>
+<tr><td>Entrada de 220 V</td><td>J1, F1 (T1A lento), RV1 (10D471K) y C1 (X2 100 nF 275 V~)</td>
+    <td class="prueba">Sin montar: a la placa no le entra 220 V</td><td class="cuando">pongas las Hi-Link y el fusible lento</td></tr>
+<tr><td>Fusible de cargas</td><td>5×20 lento 3 A (T3A) en la fase de los COM</td>
+    <td class="prueba">Sin fusible (punto 2)</td><td class="cuando">consigas el T3A</td></tr>
+<tr><td>Snubbers</td><td>100 Ω 1 W + <b>X2 100 nF 275 V~</b> en cada carga</td>
+    <td class="prueba">K1 y K3 con X2 rescatados; K2 y K4 sin conectar (punto 3)</td><td class="cuando">lleguen los X2 de 100 nF (en camino)</td></tr>
+</table>
+<p>Todo lo demás va como en el diseño: el bus I²C a 3,3 V, J3 de 3 pines al conector JD del módulo de relés,
+el Tiny RTC sin sus pull-ups, los sensores con su pull-up de 4,7 kΩ y 100 Ω en serie, los varistores, las resistencias,
+los capacitores y D1.</p>
+
+<div class="tres">
+<div>
+<h2>1 · Fuente de 5 V externa</h2>
+<ul>
+<li>De 1 A alcanza con 4 relés; con los 8 prendidos, 2 A.</li>
+<li>De los bornes de la fuente salen <b>dos pares de cables por separado</b>:
+  <ul>
+  <li><b>par 1</b> → +5V y GND de la placa, donde irían +Vo y −Vo de PS1 (o en las patas de C2);</li>
+  <li><b>par 2</b> → J3: pin 1 al − y pin 2 al +, que van a GND y JD-VCC del módulo de relés.
+    El pin 3 (VCC de las entradas) sale del +5V de la placa, como en el diseño.</li>
+  </ul></li>
+<li>El jumper VCC–JD-VCC del módulo <b>sigue afuera</b>. Con una sola fuente las dos masas se unen en la fuente y
+  el opto deja de aislar del todo. Por eso los pares salen de la fuente y no de la placa: la corriente de las bobinas
+  no pasa por la masa del micro.</li>
+<li>C2 (100 µF), C3, C4 (470 µF) y C5 se montan igual.</li>
+</ul>
+</div>
+
+<div>
+<h2>2 · Sin fusibles</h2>
+<ul>
+<li>La placa no lo necesita en esta prueba, porque no le entra 220 V.</li>
+<li><b>Las cargas sí.</b> La fase va directo a los COM y sólo la protege la térmica de la casa, que corta muy por
+  encima de los 10 A de los contactos.</li>
+</ul>
+<div class="ojo">No dejes la prueba andando sola, usá cable de 1 mm² y poné el <b>T3A lento</b> apenas lo consigas.</div>
+
+<h2>Antes de conectar las cargas</h2>
+<ul>
+<li>Con todo alimentado y los relés apagados, el LED de cada canal tiene que quedar <b>totalmente apagado</b>.
+  Si alguno queda apenas prendido, el módulo no tiene el LED en serie con el opto, y los 3,3 V del PCF8574
+  no alcanzan para apagarlo: avisame antes de seguir.</li>
+<li>Probá los relés sin 220 V: tiene que sonar el clic de cada canal.</li>
+</ul>
+</div>
+
+<div>
+<h2>3 · Snubbers de prueba</h2>
+<table>
+<tr><th>Carga</th><th>Snubber</th></tr>
+<tr><td>K3 bomba</td><td>100 Ω 1 W + <b class="n">X2 0,68 µF gris</b> (GS-L, 275 Vac) + varistor</td></tr>
+<tr><td>K1 electrov. 1</td><td>100 Ω 1 W + <b class="n">X2 0,47 µF amarillo</b> (JWC CBBX2, 275/305 V~) + varistor</td></tr>
+<tr><td>K2 y K4</td><td><b class="n">Sin conectar</b> hasta tener los X2 de 100 nF</td></tr>
+</table>
+<ul>
+<li>En los bornes de la carga estos valores andan bien: la propia carga los descarga, así que no necesitan
+  resistencia de descarga.</li>
+<li>Al cerrar el relé, el 100 Ω limita el pico a unos 3 A, y los contactos aguantan 10 A. Con la carga prendida pasan
+  30 a 50 mA por el snubber, o sea 0,1 a 0,2 W en una resistencia de 1 W.</li>
+<li>Cuando lleguen los <b>X2 de 100 nF</b>, ponelos en las cuatro cargas y guardá estos de repuesto.
+  Como C1 en la placa, sólo con descarga: 2 × 470 kΩ en serie, en paralelo.</li>
+</ul>
+
+<h2>Falta comprar</h2>
+<ul>
+<li>Fuentes Hi-Link: HLK-PM01 + HLK-5M05 (o dos HLK-PM01).</li>
+<li>Fusibles 5×20 lentos: T1A (placa) y T3A (cargas).</li>
+<li>X2 100 nF 275 V~: en camino.</li>
+</ul>
+
+<h2>Para volver al diseño</h2>
+<ul>
+<li>Montá la entrada de 220 V con las dos Hi-Link y sacá la fuente externa.</li>
+<li>Poné los X2 de 100 nF en las cuatro cargas y los fusibles lentos.</li>
+</ul>
+</div>
+</div>
+</body>
+</html>

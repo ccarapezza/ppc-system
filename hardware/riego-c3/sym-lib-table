@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "PPC_Modulos")(type "KiCad")(uri "${KIPRJMOD}/../lib/PPC_Modulos.kicad_sym")(options "")(descr "NodeMCU v3 LoLin y ESP32-C3 SuperMini"))
+)
