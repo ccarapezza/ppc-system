@@ -1,3 +1,4 @@
+#if defined(ESP8266)  // la OTA del ESP32 es otra: ver OtaServiceEsp32.cpp
 #include "FlashBackup.h"
 #include <MD5Builder.h>
 #include <eboot_command.h>
@@ -66,3 +67,4 @@ void FlashBackup::scheduleRestore(uint32_t size) {
 }
 
 }  // namespace ota
+#endif  // ESP8266

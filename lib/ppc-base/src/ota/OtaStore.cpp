@@ -59,6 +59,20 @@ bool OtaStore::saveState(const OtaState& state) {
 
 void OtaStore::clearState() { LittleFS.remove(STATE_FILE); }
 
+#if defined(ESP32)
+// Memoria que el ESP32 no borra al reiniciarse (sí al cortar la luz)
+static RTC_NOINIT_ATTR RtcBoots rtcBoots;
+
+uint8_t OtaStore::countBoot() {
+    bool known = rtcBoots.magic == RTC_MAGIC && rtcBoots.check == (rtcBoots.magic ^ rtcBoots.count);
+    uint32_t count = known ? rtcBoots.count + 1 : 1;
+    if (count > 255) count = 255;
+    rtcBoots = {RTC_MAGIC, count, RTC_MAGIC ^ count};
+    return (uint8_t)count;
+}
+
+void OtaStore::resetBootCount() { rtcBoots = {RTC_MAGIC, 0, RTC_MAGIC}; }
+#else
 uint8_t OtaStore::countBoot() {
     RtcBoots rtc{};
     ESP.rtcUserMemoryRead(RTC_OFFSET, reinterpret_cast<uint32_t*>(&rtc), sizeof(rtc));
@@ -74,5 +88,7 @@ void OtaStore::resetBootCount() {
     RtcBoots rtc = {RTC_MAGIC, 0, RTC_MAGIC};
     ESP.rtcUserMemoryWrite(RTC_OFFSET, reinterpret_cast<uint32_t*>(&rtc), sizeof(rtc));
 }
+
+#endif
 
 }  // namespace ota

@@ -15,11 +15,16 @@ DdiClient::DdiClient(const OtaConfig& config, const String& controllerId)
     _host = colon >= 0 ? rest.substring(0, colon) : rest;
     if (colon >= 0) _port = (uint16_t)rest.substring(colon + 1).toInt();
 
+#if defined(ESP32)
+    _client.setCACert(tlsTrust::authorityPem());
+    _client.setTimeout(15);  // segundos
+#else
     _client.setTrustAnchors(&tlsTrust::authority());
     _client.setX509Time(tlsTrust::now());
     // Con fragmentos de 1 KB (MFLN) el TLS entra en la RAM. Los 16 KB por
     // defecto, no. El servidor tiene que aceptarlo (Cloudflare no lo hace).
     _client.setBufferSizes(1024, 512);
+#endif
     _http.setReuse(true);
     _http.setTimeout(15000);
 }
@@ -88,7 +93,11 @@ int DdiClient::download(const String& path, uint32_t expectedSize, const Receive
 
 String DdiClient::lastError() {
     char text[80];
+#if defined(ESP32)
+    int code = _client.lastError(text, sizeof(text));
+#else
     int code = _client.getLastSSLError(text, sizeof(text));
+#endif
     return code ? String(code) + " " + text : String();
 }
 

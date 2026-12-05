@@ -2,7 +2,11 @@
 #define PPC_OTA_DDI_CLIENT_H
 
 #include <Arduino.h>
+#if defined(ESP32)
+#include <HTTPClient.h>
+#else
 #include <ESP8266HTTPClient.h>
+#endif
 #include <WiFiClientSecure.h>
 #include <functional>
 #include "OtaStore.h"
@@ -29,7 +33,11 @@ public:
 private:
     bool begin(const String& path);
 
+#if defined(ESP32)
+    WiFiClientSecure _client;
+#else
     BearSSL::WiFiClientSecure _client;
+#endif
     HTTPClient _http;
     String _controllerId;
     String _token;

@@ -6,6 +6,16 @@
 #include <ArduinoJson.h>
 #include <string>
 
+// Tamaño máximo de un firmware. ESP8266: 1 MB (el lugar de la copia de
+// respaldo). ESP32: cota amplia; el lugar real lo controla la partición.
+#ifndef PPC_OTA_MAX_SIZE
+#if defined(ESP32)
+#define PPC_OTA_MAX_SIZE (4UL * 1024 * 1024)
+#else
+#define PPC_OTA_MAX_SIZE (1024UL * 1024)
+#endif
+#endif
+
 namespace ota {
 
 // Los enlaces llegan absolutos. Se usa sólo el camino y se le pega a la
@@ -82,7 +92,7 @@ inline const char* parseDeployment(const char* json, Deployment& out) {
     if (!href) href = art["_links"]["download-http"]["href"];
     out.path = hrefPath(href);
     if (out.path.empty()) return "sin enlace de descarga";
-    if (out.size < 1024 || out.size > 1024UL * 1024) return "tamano fuera de rango";
+    if (out.size < 1024 || out.size > PPC_OTA_MAX_SIZE) return "tamano fuera de rango";
     return nullptr;
 }
 

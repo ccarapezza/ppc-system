@@ -1,9 +1,15 @@
+// Lo común a las dos plataformas, y el arranque, la vuelta atrás y la instalación
+// del ESP8266. Esas tres cosas, para el ESP32, están en OtaServiceEsp32.cpp.
 #include "OtaService.h"
 #include <ArduinoJson.h>
-#include <ESP8266WiFi.h>
 #include <LittleFS.h>
+#if defined(ESP32)
+#include <WiFi.h>
+#else
+#include <ESP8266WiFi.h>
 #include <Updater.h>
 #include <user_interface.h>
+#endif
 #include <memory>
 #include "../Log.h"
 #include "../MqttClient.h"
@@ -11,8 +17,10 @@
 #include "../WebServer.h"
 #include "DdiClient.h"
 #include "FirmwareInfo.h"
+#if defined(ESP8266)
 #include "FlashBackup.h"
 #include "OtaVerifier.h"
+#endif
 #include "core/DdiParser.h"
 
 namespace ota {
@@ -23,9 +31,22 @@ static const uint32_t MAX_POLL_MS = 24UL * 3600 * 1000;
 static const uint8_t MAX_DOWNLOAD_FAILURES = 5;
 // Otra conexión TLS, además de la de MQTT: no empezar si alguien ya está usando
 // la memoria (por ejemplo, con la página web de la placa abierta)
+#if defined(ESP32)
+static const uint32_t MIN_HEAP_POLL = 60000;  // el TLS del ESP32 pide unos 45 KB
+#else
 static const uint32_t MIN_HEAP_POLL = 14000;
 static const uint32_t MIN_HEAP_DOWNLOAD = 20000;  // con MQTT en pausa
+#endif
 
+static uint32_t largestFreeBlock() {
+#if defined(ESP32)
+    return ESP.getMaxAllocHeap();
+#else
+    return ESP.getMaxFreeBlockSize();
+#endif
+}
+
+#if defined(ESP8266)
 // Pausa MQTT para liberar su memoria, y lo retoma al salir
 struct MqttPause {
     explicit MqttPause(MqttClient* mqtt) : _mqtt(mqtt) { _mqtt->suspend(MqttClient::PAUSE_OTA); }
@@ -65,6 +86,8 @@ void OtaService::rollback(OtaState& state, const char* reason) {
     FlashBackup::scheduleRestore(state.backupSize);
     ESP.restart();
 }
+
+#endif  // ESP8266
 
 void OtaService::begin(const String& deviceId, MqttClient* mqtt, Log* log, std::function<void()> tick) {
     _deviceId = deviceId;
@@ -162,7 +185,7 @@ void OtaService::poll() {
             _nextPoll = millis() + _pollEvery + random(_pollEvery / 10 + 1);  // que no consulten todas juntas
         }
         _log->logf_P(LOG_INFO, PSTR("[OTA] Consulta ok (libre %u -> %u, bloque %u)%s"), heapBefore, heapTls,
-                   ESP.getMaxFreeBlockSize(), info.deployment.empty() ? "" : ", hay una actualizacion");
+                   largestFreeBlock(), info.deployment.empty() ? "" : ", hay una actualizacion");
 
         if (!info.configData.empty() || !_identitySent) {
             const FirmwareId& fw = runningFirmware();
@@ -215,6 +238,7 @@ bool OtaService::feedback(DdiClient& client, const String& action, const char* e
     return (code >= 200 && code < 300) || code == 404 || code == 410;
 }
 
+#if defined(ESP8266)
 // ── Instalación ─────────────────────────────────────────────────────────────
 
 void OtaService::install(const String& deploymentPath) {
@@ -349,5 +373,7 @@ void OtaService::install(const String& deploymentPath) {
     std::unique_ptr<DdiClient> client(new (std::nothrow) DdiClient(_config, _deviceId));
     if (client) feedback(*client, dep.action.c_str(), "closed", "failure", problem);
 }
+
+#endif  // ESP8266
 
 }  // namespace ota

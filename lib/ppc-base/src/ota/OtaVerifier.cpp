@@ -1,3 +1,4 @@
+#if defined(ESP8266)  // la OTA del ESP32 es otra: ver OtaServiceEsp32.cpp
 #include "OtaVerifier.h"
 #include "ota_trust.h"
 #include <StackThunk.h>
@@ -35,3 +36,4 @@ bool OtaVerifier::verify(UpdaterHashClass* hash, const void* signature, uint32_t
 }
 
 }  // namespace ota
+#endif  // ESP8266
