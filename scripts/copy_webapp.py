@@ -39,6 +39,7 @@ WEBAPP_MAP = {
     "ppc-sim":   "web-vite-full",
     "ppc-riego": "web-vite-full",
     "ppc-riego-placa": "web-vite-full",
+    "ppc-riego-c3": "web-vite-full",
 }
 
 project_dir = env["PROJECT_DIR"]

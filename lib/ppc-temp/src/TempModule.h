@@ -25,6 +25,9 @@ public:
     void handleMqttMessage(const String& topic, const String& message) override;
     void publishDeviceInfo() override;
 
+    // Última lectura (para mostrarla en una pantalla)
+    const TempService& service() const { return _service; }
+
 private:
     Ds18b20Sensor    _sensor;
     TempService      _service;

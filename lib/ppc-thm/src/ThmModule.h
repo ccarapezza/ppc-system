@@ -27,6 +27,9 @@ public:
     void handleMqttMessage(const String& topic, const String& message) override;
     void publishDeviceInfo() override;
 
+    // Últimas lecturas (para mostrarlas en una pantalla)
+    const ThmService& service() const { return _service; }
+
 private:
     Dht22Sensor*     _ownedSensor;  // sólo con el constructor por pin; si no, nullptr
     SensorPort&      _sensor;
