@@ -1,5 +1,9 @@
-#include <ESP8266WiFi.h>
+#include "Platform.h"
+#if defined(ESP32)
+#include <AsyncTCP.h>
+#else
 #include <ESPAsyncTCP.h>
+#endif
 #include <ESPAsyncWebServer.h>
 #include <LittleFS.h>
 #include "AsyncJson.h"
@@ -319,11 +323,11 @@ void startServer(PpcConnection *ppcConnection) {
             for (int i = 0; i < n; ++i){
                 JsonObject network = data.add<JsonObject>();
                 network["ssid"] = WiFi.SSID(i);
-                network["encryptionType"] = WiFi.encryptionType(i);
+                network["encryptionType"] = ppcEncryption(i);
                 network["RSSI"] = WiFi.RSSI(i);
                 network["BSSID"] = WiFi.BSSIDstr(i);
                 network["channel"] = WiFi.channel(i);
-                network["isHidden"] = WiFi.isHidden(i);
+                network["isHidden"] = ppcIsHidden(i);
             }
             WiFi.scanDelete();
             if(WiFi.scanComplete() == -2){

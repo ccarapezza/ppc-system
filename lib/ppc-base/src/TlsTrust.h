@@ -8,7 +8,11 @@
 namespace tlsTrust {
 
 // La autoridad que firma los certificados de los servidores
+#if defined(ESP32)
+const char* authorityPem();
+#else
 const BearSSL::X509List& authority();
+#endif
 
 // Arranca la hora por internet (UTC). Llamar con Wi-Fi conectado.
 void startClock();

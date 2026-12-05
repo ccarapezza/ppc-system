@@ -1,7 +1,11 @@
 {
-    "name": "ppc-temp",
-    "version": "1.0.0",
-    "dependencies": {
-        "ppc-base": "*"
-    }
+  "name": "ppc-temp",
+  "version": "1.0.0",
+  "dependencies": {
+    "ppc-base": "*"
+  },
+  "platforms": [
+    "espressif8266",
+    "espressif32"
+  ]
 }

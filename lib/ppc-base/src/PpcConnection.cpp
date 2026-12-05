@@ -1,5 +1,5 @@
 #include <Arduino.h>
-#include <ESP8266WiFi.h>
+#include "Platform.h"
 #include <vector>
 #include <PpcConnection.h>
 #include <NetworkInfo.h>
@@ -8,7 +8,7 @@
 
 extern Log logger;
 
-String apName = "PPC-AP_" + String(ESP.getChipId());
+String apName = "PPC-AP_" + String(ppcChipId());
 const char* _apName = apName.c_str();
 
 const char*   _apPassword           = "ppcbot123";
@@ -70,6 +70,11 @@ void PpcConnection::connectToNetwork(const char* ssid, const char* password/*, v
 void PpcConnection::connect() {
     logger.logf_P(LOG_INFO, PSTR("Connecting to %s"), _ssid.c_str());
     WiFi.setAutoReconnect(true);
+#if defined(ESP32)
+    // Por defecto el ESP32 ignora las redes con seguridad WPA (anterior a
+    // WPA2) y dice que no existen. El ESP8266 las acepta: se iguala.
+    WiFi.setMinSecurity(WIFI_AUTH_WPA_PSK);
+#endif
     WiFi.begin(_ssid.c_str(), _pass.c_str());
 }
 
@@ -100,7 +105,7 @@ void PpcConnection::disconnect() {
 
 void PpcConnection::startAP() {
     logger.logf_P(LOG_INFO, PSTR("Starting AP %s"), _apName);
-    static int channel = (MIN_WIFI_CHANNEL % MAX_WIFI_CHANNEL) + 1;
+    static int channel = 2;
     WiFi.softAPConfig(apIP, apIP, netMsk);
     WiFi.softAP(_apName, _apPassword, channel);
     apOn = true;
@@ -125,8 +130,13 @@ std::vector<NetworkInfo> PpcConnection::getNetworks(bool showHidden) {
     std::vector<NetworkInfo> networks(n);
 
     for (int i = 0; i < n; i++) {
-        WiFi.getNetworkInfo(i, networks[i].ssid, networks[i].encryptionType, networks[i].RSSI, networks[i].BSSID, networks[i].channel, networks[i].isHidden);
-        logger.logf_P(LOG_INFO, PSTR("%d: %s, Ch:%d (%ddBm) %s %s"), i + 1, networks[i].ssid.c_str(), networks[i].channel, networks[i].RSSI, networks[i].encryptionType == ENC_TYPE_NONE ? "open" : "", networks[i].isHidden ? "hidden" : "");
+        networks[i].ssid = WiFi.SSID(i);
+        networks[i].encryptionType = ppcEncryption(i);
+        networks[i].RSSI = WiFi.RSSI(i);
+        networks[i].BSSID = WiFi.BSSID(i);
+        networks[i].channel = WiFi.channel(i);
+        networks[i].isHidden = ppcIsHidden(i);
+        logger.logf_P(LOG_INFO, PSTR("%d: %s, Ch:%d (%ddBm) %s %s"), i + 1, networks[i].ssid.c_str(), (int)networks[i].channel, (int)networks[i].RSSI, networks[i].encryptionType == 7 ? "open" : "", networks[i].isHidden ? "hidden" : "");
     }
 
     return networks;

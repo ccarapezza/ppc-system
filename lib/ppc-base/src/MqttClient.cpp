@@ -2,6 +2,7 @@
 #include "Log.h"
 #include "ArduinoJson.h"
 #include "TlsTrust.h"
+#include "Platform.h"
 
 extern Log logger;
 
@@ -141,15 +142,22 @@ void MqttClient::attemptConnect() {
 
     tlsTrust::startClock();
     if (!tlsClient) {
-        tlsClient.reset(new (std::nothrow) BearSSL::WiFiClientSecure());
+        tlsClient.reset(new (std::nothrow) PpcTlsClient());
         if (!tlsClient) { state = MqttState::DISCONNECTED; return; }
+#if defined(ESP32)
+        tlsClient->setCACert(tlsTrust::authorityPem());
+        tlsClient->setTimeout(8);  // en el ESP32 va en segundos
+#else
         tlsClient->setTrustAnchors(&tlsTrust::authority());
         // Fragmentos chicos (MFLN): con los 16 KB por defecto no entra en la RAM
         tlsClient->setBufferSizes(1024, 512);
         tlsClient->setTimeout(8000);
+#endif
         mqttClient.setClient(*tlsClient);
     }
+#if !defined(ESP32)
     tlsClient->setX509Time(tlsTrust::now());
+#endif
 
     String willTopic = "devices/" + deviceId + "/presence";
     String willPayload = "{\"device_id\":\"" + deviceId +
@@ -187,7 +195,11 @@ void MqttClient::attemptConnect() {
     } else {
         int errorState = mqttClient.state();
         char tlsError[64] = "";
+#if defined(ESP32)
+        int tlsCode = tlsClient->lastError(tlsError, sizeof(tlsError));
+#else
         int tlsCode = tlsClient->getLastSSLError(tlsError, sizeof(tlsError));
+#endif
         logger.logf_P(LOG_ERR, PSTR("MQTT connection failed, rc=%d, tls=%d %s"), errorState, tlsCode, tlsError);
         // 4/5: el servidor no acepta la credencial de esta placa
         dropTls();  // no dejar ocupada la memoria del TLS entre intentos
@@ -317,7 +329,7 @@ String MqttClient::generateLinkCode() {
     // publico): el codigo se podia calcular desde afuera.
     // 6 caracteres x 5 bits = 30 bits de un solo random de 32; como el charset
     // es potencia de 2, el mapeo no tiene sesgo.
-    uint32_t r = ESP.random();
+    uint32_t r = ppcRandom();
 
     String code = "";
     for (int i = 0; i < 6; i++) {

@@ -1,11 +1,20 @@
 #include "ConcreteConnectionStates.h"
 #include "PpcConnection.h"
-#include <ESP8266WiFi.h>
+#include "Platform.h"
 #include "Log.h"
 
 extern Log logger;
 
 static const uint32_t RETRY_MS = 30000;
+
+#if defined(ESP32)
+// En el ESP32 el estado no sirve para decidir que falló: WiFi.begin() no lo
+// limpia (queda el del intento anterior) y el primer intento suele dar un
+// error pasajero que el propio núcleo reintenta. Se espera hasta un plazo.
+static const uint32_t CONNECT_TIMEOUT_MS = 20000;
+static uint32_t connectingSince = 0;
+volatile uint8_t ppcLastDisconnectReason = 0;
+#endif
 
 void Disconnected::loop(PpcConnection *connection)
 {
@@ -44,10 +53,20 @@ void Connecting::loop(PpcConnection *connection)
 {
     if(WiFi.status() == WL_CONNECTED){
         logger.logf_P(LOG_INFO, PSTR("Connected to %s"), connection->getSSID());
+        logger.logf_P(LOG_INFO, PSTR("IP: %s  (pagina: http://%s)"), WiFi.localIP().toString().c_str(), WiFi.localIP().toString().c_str());
         connection->setState(Connected::getInstance());
     }
-    if(WiFi.status() == WL_CONNECT_FAILED || WiFi.status() == WL_NO_SSID_AVAIL || WiFi.status() == WL_CONNECTION_LOST || WiFi.status() == WL_WRONG_PASSWORD){
+#if defined(ESP32)
+    else if (millis() - connectingSince >= CONNECT_TIMEOUT_MS) {
+        uint8_t reason = ppcLastDisconnectReason;
+        int8_t power = 0;
+        esp_wifi_get_max_tx_power(&power);  // en cuartos de dBm
+        logger.logf_P(LOG_INFO, PSTR("Connection failed: status %d, motivo %d %s, potencia %d"), (int)WiFi.status(), (int)reason,
+                      WiFi.disconnectReasonName((wifi_err_reason_t)reason), (int)power);
+#else
+    if(WiFi.status() == WL_CONNECT_FAILED || WiFi.status() == WL_NO_SSID_AVAIL || WiFi.status() == WL_CONNECTION_LOST || ppcWrongPassword(WiFi.status())){
         logger.logf_P(LOG_INFO, PSTR("Connection failed to %s"), connection->getSSID());
+#endif
         connection->pauseStation();
         connection->setState(Disconnected::getInstance());
     }
@@ -56,6 +75,10 @@ void Connecting::loop(PpcConnection *connection)
 ConnectionState &Connecting::getInstance()
 {
     logger.logf_P(LOG_INFO, PSTR("ConnectionState: CONNECTING"));
+#if defined(ESP32)
+    connectingSince = millis();
+    ppcLastDisconnectReason = 0;
+#endif
     static Connecting instance;
     return instance;
 }

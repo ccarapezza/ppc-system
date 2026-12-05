@@ -1,4 +1,5 @@
 #include "SimulatedSensor.h"
+#include "Platform.h"
 #include <Arduino.h>
 #include <math.h>
 
@@ -14,7 +15,7 @@ SimulatedSensor::SimulatedSensor(unsigned long dayPeriodMs,
 
 // Ruido uniforme en [-amp, +amp] con el RNG por hardware del ESP
 static float noise(float amp) {
-    return ((ESP.random() % 2001) / 1000.0f - 1.0f) * amp;
+    return ((ppcRandom() % 2001) / 1000.0f - 1.0f) * amp;
 }
 
 bool SimulatedSensor::read() {

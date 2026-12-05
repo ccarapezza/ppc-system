@@ -1,7 +1,11 @@
 {
-    "name": "ppc-timer",
-    "version": "1.0.0",
-    "dependencies": {
-        "ppc-base": "*"
-    }
+  "name": "ppc-timer",
+  "version": "1.0.0",
+  "dependencies": {
+    "ppc-base": "*"
+  },
+  "platforms": [
+    "espressif8266",
+    "espressif32"
+  ]
 }

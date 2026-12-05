@@ -46,7 +46,11 @@ private:
     void rollForward();
     uint32_t softEpoch();
 
+#if defined(ESP32)
+    TwoWire& tWire = Wire;  // el ESP32 no comparte el bus entre objetos TwoWire
+#else
     TwoWire tWire;
+#endif
     RtcDS1307<TwoWire> Rtc;
 
     bool _ntpEnabled;

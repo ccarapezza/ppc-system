@@ -9,6 +9,12 @@
 #include <Arduino.h>
 #include "PpcConnection.h"
 
+#if defined(ESP32)
+typedef WiFiClientSecure PpcTlsClient;
+#else
+typedef BearSSL::WiFiClientSecure PpcTlsClient;
+#endif
+
 enum class MqttState {
     DISCONNECTED,
     CONNECTING,
@@ -56,7 +62,7 @@ private:
     String deviceName;
     String deviceType = "base";  // Default type; set by device firmware
 
-    std::unique_ptr<BearSSL::WiFiClientSecure> tlsClient;
+    std::unique_ptr<PpcTlsClient> tlsClient;
     WiFiClient idleClient;  // lo que usa PubSubClient mientras no hay TLS
     PubSubClient mqttClient;
     PpcConnection* ppcConnection;

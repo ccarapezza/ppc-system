@@ -1,5 +1,6 @@
 #include "PpcApplication.h"
-#include <ESP8266WiFi.h>
+#include "Platform.h"
+#include <LittleFS.h>
 #include "PpcConnection.h"
 #include "Log.h"
 #include "MqttClient.h"
@@ -52,13 +53,31 @@ void PpcApplication::init() {
 
     ::logger.init();
     ::logger.logf_P(LOG_INFO, PSTR("Booting %s..."), _deviceName);
+#if defined(ESP32) && defined(PPC_WIFI_TX_POWER)
+    // Algunas SuperMini no conectan a potencia máxima (antena mal adaptada).
+    // WiFi.setTxPower() no sirve acá: devuelve false hasta que llega el evento
+    // de arranque, así que se fija directo y se repite cada vez que arranca
+    // la estación o la red propia.
+    esp_wifi_set_max_tx_power(PPC_WIFI_TX_POWER);
+    WiFi.onEvent([](arduino_event_id_t) { esp_wifi_set_max_tx_power(PPC_WIFI_TX_POWER); }, ARDUINO_EVENT_WIFI_STA_START);
+    WiFi.onEvent([](arduino_event_id_t) { esp_wifi_set_max_tx_power(PPC_WIFI_TX_POWER); }, ARDUINO_EVENT_WIFI_AP_START);
+#endif
+#if defined(ESP32)
+    // Motivo del último corte, para el log (ver Connecting::loop)
+    WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
+        ppcLastDisconnectReason = info.wifi_sta_disconnected.reason;
+    }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+#endif
+#if defined(ESP32)
+    // Una placa recién grabada trae la partición de archivos sin formato
+    if (!LittleFS.begin(true)) ::logger.logf_P(LOG_ERR, PSTR("No se pudo montar LittleFS"));
+#endif
 
     if (!WifiCredentialStorage::init()) {
         ::logger.logf_P(LOG_ERR, PSTR("Failed to initialize WiFi credential storage"));
     }
 
-    _deviceId = WiFi.macAddress();
-    _deviceId.replace(":", "");
+    _deviceId = ppcMacHex();
     ::logger.logf_P(LOG_INFO, PSTR("Device ID: %s"), _deviceId.c_str());
 
     mqttClient.begin(&ppcConnection);
@@ -216,7 +235,7 @@ void PpcApplication::manageAccessPoint() {
         cloud = true;
         lost = false;
         if (!ppcConnection.isApOn()) return;
-        uint32_t idle = min(min(now - cloudSince, now - apOnSince), localWebIdleMs());
+        uint32_t idle = std::min(std::min(now - cloudSince, now - apOnSince), localWebIdleMs());
         if (idle >= PPC_AP_IDLE_OFF_MS) {
             ::logger.logf_P(LOG_INFO, PSTR("En la nube y sin uso de la pagina: apago la red propia"));
             ppcConnection.stopAP();
