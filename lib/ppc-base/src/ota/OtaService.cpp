@@ -138,11 +138,26 @@ void OtaService::superviseHealth() {
 
 bool OtaService::readyToPoll() {
     if (!_configured || _state.status == OtaStatus::Pending) return false;
+    if (_busy && _busy()) return false;  // no es momento: ver setBusyCheck
     // Con alguien usando la página de la placa, la memoria es suya
     if (localWebInUse()) return false;
     if (WiFi.status() != WL_CONNECTED) return false;
     tlsTrust::startClock();
     return (int32_t)(millis() - _nextPoll) >= 0;
+}
+
+// El firmware nuevo ya está grabado: reinicia para arrancarlo, pero no en medio
+// de algo que no puede cortarse (el reinicio cerraría la válvula de un riego)
+void OtaService::restartWhenIdle() {
+    if (_busy && _busy()) {
+        _log->logf_P(LOG_INFO, PSTR("[OTA] Espero a que termine lo que esta en curso para reiniciar"));
+        while (_busy()) {
+            _tick();
+            delay(20);
+        }
+    }
+    delay(200);
+    ESP.restart();
 }
 
 void OtaService::loop() {
@@ -358,8 +373,7 @@ void OtaService::install(const String& deploymentPath) {
     if (downloadResult == 0 && problem.isEmpty()) {
         OtaStore::resetBootCount();
         _log->logf_P(LOG_INFO, PSTR("[OTA] Instalando %s -> %s, reinicio"), state.from.c_str(), state.to.c_str());
-        delay(200);
-        ESP.restart();
+        restartWhenIdle();
         return;
     }
 

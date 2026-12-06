@@ -113,6 +113,10 @@ void PpcApplication::applyConfig(const Provisioning& config) {
     otaService.configure(config.otaUrl.c_str(), config.otaToken.c_str());
 }
 
+void PpcApplication::setBusyCheck(std::function<bool()> busy) {
+    otaService.setBusyCheck(busy);
+}
+
 void PpcApplication::addModule(Module* module) {
     runtime.addModule(module);
 }

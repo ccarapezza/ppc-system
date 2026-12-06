@@ -2,6 +2,7 @@
 #define PPC_APPLICATION_H
 
 #include <Arduino.h>
+#include <functional>
 
 class PpcConnection;
 class Log;
@@ -24,6 +25,10 @@ public:
 
     // Call from Arduino loop()
     void loop();
+
+    // Mientras busy() dé true la placa no se actualiza ni se reinicia para
+    // instalar una actualización (p. ej. durante un riego)
+    void setBusyCheck(std::function<bool()> busy);
 
     // Accessors for dependency injection into modules
     PpcConnection& connection();

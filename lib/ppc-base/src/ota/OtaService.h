@@ -34,6 +34,9 @@ public:
     void begin(const String& deviceId, MqttClient* mqtt, Log* log, std::function<void()> tick);
     void configure(const String& url, const String& token);
     void loop();
+    // Mientras busy() dé true no se consulta ni se reinicia para instalar: lo
+    // usa lo que no puede cortarse por la mitad (un riego en curso)
+    void setBusyCheck(std::function<bool()> busy) { _busy = busy; }
 
 private:
     void superviseHealth();
@@ -44,11 +47,13 @@ private:
     bool feedback(DdiClient& client, const String& action, const char* execution,
                   const char* finished, const String& detail);
     static void rollback(OtaState& state, const char* reason);
+    void restartWhenIdle();
 
     String _deviceId;
     MqttClient* _mqtt = nullptr;
     Log* _log = nullptr;
     std::function<void()> _tick;
+    std::function<bool()> _busy;
 
     OtaConfig _config;
     bool _configured = false;

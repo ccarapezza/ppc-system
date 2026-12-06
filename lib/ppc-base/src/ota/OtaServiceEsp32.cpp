@@ -207,8 +207,7 @@ void OtaService::install(const String& deploymentPath) {
     if (downloadResult == 0 && problem.isEmpty()) {
         OtaStore::resetBootCount();
         _log->logf_P(LOG_INFO, PSTR("[OTA] Instalando %s -> %s, reinicio"), state.from.c_str(), state.to.c_str());
-        delay(200);
-        ESP.restart();
+        restartWhenIdle();
         return;
     }
 
