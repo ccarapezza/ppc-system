@@ -6,6 +6,7 @@
 // online, temperature, humidity, vpd, stage, sensorOk, output0..N, etc.
 import { config } from './config';
 import type { Device, DeviceInfo, DeviceType, DigitalOutput, Irrigation, IrrigationResult, VpdStage } from '@/types/mqtt';
+import type { RawPoint } from './history-core';
 
 interface OrAttribute {
   name: string;
@@ -66,6 +67,17 @@ export async function writeAttribute(token: string, assetId: string, name: strin
   if (result?.failure) throw new OpenRemoteError(400, `No se pudo escribir ${name}: ${result.failure}`);
 }
 
+// Historial de un atributo. query es la consulta de OpenRemote: todos los
+// puntos ({type: 'all'}) o resumidos por tramos ({type: 'interval', ...}).
+export async function queryDatapoints(
+  token: string, assetId: string, attribute: string, query: Record<string, unknown>,
+): Promise<RawPoint[]> {
+  const points = await api<RawPoint[] | undefined>(
+    token, 'POST', `/asset/datapoint/${encodeURIComponent(assetId)}/${encodeURIComponent(attribute)}`, query,
+  );
+  return Array.isArray(points) ? points : [];
+}
+
 const lastUpdate = (asset: OrAsset) =>
   Math.max(0, ...Object.values(asset.attributes).map((a) => a.timestamp ?? 0));
 
@@ -89,6 +101,9 @@ export function toDevice(asset: OrAsset, userId?: string): Device {
 function toIrrigation(asset: OrAsset): Irrigation | undefined {
   if (asset.attributes.irrigation0Seconds === undefined) return undefined;
   const result = value<IrrigationResult>(asset, 'irrigation0LastResult') ?? 'none';
+  // Con un firmware anterior a la 1.5 estos dos no llegan (queda el texto "null")
+  const source = value<string>(asset, 'irrigation0LastSource');
+  const mode = value<string>(asset, 'irrigation0LastMode');
   return {
     channel: 0,
     total: value<number>(asset, 'irrigation0Seconds') ?? 0,
@@ -101,6 +116,8 @@ function toIrrigation(asset: OrAsset): Irrigation | undefined {
       elapsed: value<number>(asset, 'irrigation0LastElapsed') ?? 0,
       result,
       at: value<number>(asset, 'irrigation0LastAt') || undefined,
+      source: source === 'manual' || source === 'schedule' ? source : undefined,
+      mode: mode === 'pulse' || mode === 'direct' ? mode : undefined,
     },
   };
 }
@@ -124,6 +141,14 @@ export function toDeviceInfo(asset: OrAsset): DeviceInfo {
     // con otros nombres para no pisar la temperatura del DHT)
     temp_temperature: value<number>(asset, 'probeTemperature'),
     temp_sensorOk: value<boolean>(asset, 'probeOk'),
+    firmware: value<string>(asset, 'firmwareVersion') || undefined,
+    history: {
+      temperature: asset.attributes.temperature !== undefined,
+      probe: asset.attributes.probeTemperature !== undefined,
+      humidity: asset.attributes.humidity !== undefined,
+      vpd: asset.attributes.vpd !== undefined,
+      irrigation: asset.attributes.irrigation0Event !== undefined,
+    },
     _lastUpdate: lastUpdate(asset) || undefined,
   };
 }

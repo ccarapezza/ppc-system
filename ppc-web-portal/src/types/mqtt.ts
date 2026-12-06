@@ -70,7 +70,20 @@ export interface Irrigation {
     result: IrrigationResult;
     // Inicio del pulso, época Unix en segundos
     at?: number;
+    // Firmware 1.5+: quién lo pidió y cómo (un pulso, o la salida encendida
+    // sin tiempo de corte)
+    source?: 'manual' | 'schedule';
+    mode?: 'pulse' | 'direct';
   };
+}
+
+// Qué guarda la nube de esta placa, para armar el historial
+export interface HistorySources {
+  temperature: boolean;
+  probe: boolean;
+  humidity: boolean;
+  vpd: boolean;
+  irrigation: boolean;
 }
 
 // DeviceInfo compuesto: cada módulo aporta campos opcionales
@@ -91,6 +104,9 @@ export interface DeviceInfo {
   temp_sensorOk?: boolean;
   // Common
   time?: DeviceTime;
+  // Versión del firmware que informó la placa
+  firmware?: string;
+  history?: HistorySources;
   // Metadata del backend
   _lastUpdate?: number;
   _stale?: boolean;

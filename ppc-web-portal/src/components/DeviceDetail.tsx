@@ -2,8 +2,11 @@
 
 import { pendingKey, useDevices } from '@/contexts/DeviceContext';
 import { useSession } from '@/contexts/SessionContext';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import type { Device } from '@/types/mqtt';
+import { parseRange, type RangeKey } from '@/lib/history-core';
+import { HistoryView } from './history/HistoryView';
 import { IrrigationPanel } from './modules/IrrigationPanel';
 import { TimerPanel } from './modules/TimerPanel';
 import { ThmPanel } from './modules/ThmPanel';
@@ -53,6 +56,34 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
     controlDigitalOutput(device.device_id, outputId, !currentState);
   };
 
+  // La vista y el período van en la dirección (?vista=historial&rango=7d), al
+  // lado de la placa: se conservan al recargar y al volver a ingresar. Se
+  // reemplaza la entrada del historial del navegador en vez de sumar otra, así
+  // «atrás» sigue cerrando la placa.
+  const params = useSearchParams();
+  const sources = deviceInfo?.history;
+  const assetId = device.asset_id;
+  const hasHistory = !!assetId && (!!deviceInfo?.irrigation ||
+    !!(sources && (sources.temperature || sources.probe || sources.humidity || sources.vpd)));
+  const view: 'status' | 'history' = params.get('vista') === 'historial' && hasHistory ? 'history' : 'status';
+  const rangeKey = parseRange(params.get('rango'));
+  const setQuery = useCallback((changes: Record<string, string | null>) => {
+    const next = new URLSearchParams(window.location.search);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null) next.delete(key);
+      else next.set(key, value);
+    }
+    window.history.replaceState(null, '', `${window.location.pathname}?${next.toString()}`);
+  }, []);
+  const showView = (next: 'status' | 'history') =>
+    setQuery(next === 'history' ? { vista: 'historial' } : { vista: null, rango: null });
+  const showRange = useCallback((key: RangeKey) => setQuery({ rango: key === '24h' ? null : key }), [setQuery]);
+  const [reloadTick, setReloadTick] = useState(0);
+  const refreshAll = () => {
+    requestDeviceInfo(device.device_id);
+    setReloadTick((n) => n + 1);
+  };
+
   const deviceId = device.device_id;
   const writeAttribute = useCallback(
     (name: string, value: unknown) => writeDeviceAttribute(deviceId, name, value), [deviceId, writeDeviceAttribute]);
@@ -95,31 +126,58 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
         className="dialog-panel relative max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white"
       >
         {/* Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-line bg-white/95 px-6 py-4 backdrop-blur">
-          <div className="min-w-0">
-            <h2 id="detail-title" className="display truncate text-[26px]">{device.device_name}</h2>
-            <p className="mt-0.5 font-mono text-[13px] text-ink-soft">{device.device_id}</p>
+        <div className="sticky top-0 z-10 border-b border-line bg-white/95 backdrop-blur">
+          <div className={`flex items-center justify-between gap-4 px-4 pt-4 sm:px-6 ${hasHistory ? 'pb-2' : 'pb-4'}`}>
+            <div className="min-w-0">
+              <h2 id="detail-title" className="display truncate text-[26px]">{device.device_name}</h2>
+              <p className="mt-0.5 font-mono text-[13px] text-ink-soft">{device.device_id}</p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                onClick={refreshAll}
+                className="btn btn-secondary btn-sm"
+                disabled={isLoading}
+              >
+                {isLoading ? 'Actualizando…' : 'Actualizar'}
+              </button>
+              <button
+                onClick={onClose}
+                aria-label="Cerrar"
+                className="btn btn-sm w-9 px-0 text-xl leading-none text-ink-soft hover:text-ink"
+              >
+                ×
+              </button>
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              onClick={() => requestDeviceInfo(device.device_id)}
-              className="btn btn-secondary btn-sm"
-              disabled={isLoading}
-            >
-              {isLoading ? 'Actualizando…' : 'Actualizar'}
-            </button>
-            <button
-              onClick={onClose}
-              aria-label="Cerrar"
-              className="btn btn-sm w-9 px-0 text-xl leading-none text-ink-soft hover:text-ink"
-            >
-              ×
-            </button>
-          </div>
+          {hasHistory && (
+            <div role="tablist" aria-label="Qué ver de la placa" className="-mb-px flex gap-6 px-4 sm:px-6">
+              {([['status', 'Estado'], ['history', 'Historial']] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  id={`detail-tab-${key}`}
+                  aria-selected={view === key}
+                  aria-controls="detail-view"
+                  onClick={() => showView(key)}
+                  className={`min-h-[44px] border-b-2 px-0.5 text-[15px] font-semibold transition-colors duration-150 ${
+                    view === key ? 'border-ink text-ink' : 'border-transparent text-ink-soft hover:text-ink'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Content */}
-        <div className="p-6">
+        <div
+          id="detail-view"
+          role={hasHistory ? 'tabpanel' : undefined}
+          aria-labelledby={hasHistory ? `detail-tab-${view}` : undefined}
+          className="px-4 py-5 sm:p-6"
+        >
           {isLoading ? (
             <div className="flex items-center justify-center py-12">
               <div className="h-7 w-7 animate-spin rounded-full border-2 border-line border-t-cobalt"></div>
@@ -137,6 +195,14 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
                 Reintentar
               </button>
             </div>
+          ) : view === 'history' && assetId ? (
+            <HistoryView
+              assetId={assetId}
+              info={deviceInfo}
+              rangeKey={rangeKey}
+              onRange={showRange}
+              reloadTick={reloadTick}
+            />
           ) : (
             <div className="space-y-4">
               {error && (

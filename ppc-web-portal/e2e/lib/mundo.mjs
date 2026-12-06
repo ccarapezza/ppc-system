@@ -34,6 +34,7 @@ export function createWorld() {
     writes: [],               // [nombre, valor]
     linkCalls: [],
     history: null,            // (atributo, consulta) => puntos; lo pone la prueba de historial
+    historyStatus: 200,       // otro valor: las consultas del historial fallan con ese estado
   };
 
   world.issue = () => {
@@ -193,6 +194,7 @@ export function createWorld() {
       }
       const datapoint = /\/asset\/datapoint\/[^/]+\/([^/?]+)/.exec(url);
       if (datapoint && request.method() === 'POST' && world.history) {
+        if (world.historyStatus !== 200) return answer(world.historyStatus, {});
         return answer(200, world.history(decodeURIComponent(datapoint[1]), JSON.parse(request.postData())));
       }
       return answer(404, {});

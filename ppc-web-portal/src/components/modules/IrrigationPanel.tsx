@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Irrigation, IrrigationResult } from '@/types/mqtt';
 import type { WriteResult } from '@/contexts/DeviceContext';
 import {
-  MAX_DRIPPERS, MAX_LPH, MAX_SECONDS, MIN_LPH,
+  MAX_DRIPPERS, MAX_LPH, MAX_SECONDS, MIN_LPH, RESULT_TEXT, SOURCE_TEXT,
   formatClock, formatDuration, formatVolume, mlForSeconds, parseNumber, secondsForMl,
 } from '@/lib/irrigation';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -30,14 +30,7 @@ const CONFIRM_TIMEOUT_MS = 12000;
 // Pulsos más largos que esto llevan un aviso en la confirmación
 const LONG_PULSE_SECONDS = 600;
 
-const resultText: Record<IrrigationResult, string> = {
-  none: '',
-  ok: 'completo',
-  stopped: 'cortado a mano',
-  interrupted: 'interrumpido: apagaron la salida',
-  guard: 'lo cerró el guardián de la placa',
-  restart: 'cortado por un reinicio de la placa',
-};
+const resultText: Record<IrrigationResult, string> = RESULT_TEXT;
 
 const flow = (lph: number) => number(lph % 1 === 0 ? 0 : 1).format(lph);
 
@@ -152,7 +145,7 @@ export const IrrigationPanel: React.FC<IrrigationPanelProps> = ({ deviceId, devi
     setConfirming(false);
     send('start',
       [form.mode === 'ml' ? ['irrigation0Ml', ml] : ['irrigation0Seconds', seconds]],
-      'La placa no arrancó el riego. Fijate que la salida 1 no esté encendida a mano y probá de nuevo.');
+      'La placa no arrancó el riego. Fijate que la salida 1 no esté encendida y probá de nuevo.');
   };
 
   const stop = () => send('stop', [['irrigation0Seconds', 0]], 'La placa no confirmó el corte. Probá de nuevo.');
@@ -403,7 +396,7 @@ export const IrrigationPanel: React.FC<IrrigationPanelProps> = ({ deviceId, devi
 
       {manualOn && (
         <p className="mt-3 text-[14px] leading-relaxed text-ink-soft">
-          La salida {irrigation.channel + 1} está encendida a mano. Apagala en «Salidas» para regar por pulso.
+          La salida {irrigation.channel + 1} está encendida, sin tiempo de corte. Apagala en «Salidas» para regar por pulso.
         </p>
       )}
       {error && <p role="alert" className="mt-3 text-[14px] font-medium text-danger">{error}</p>}
@@ -462,7 +455,8 @@ export const IrrigationPanel: React.FC<IrrigationPanelProps> = ({ deviceId, devi
         {irrigation.last && (
           <p className="mt-3 text-ink-soft">
             <span className="text-ink">Último riego</span>
-            {irrigation.last.at ? ` ${whenText(irrigation.last.at)}` : ''}:{' '}
+            {irrigation.last.at ? ` ${whenText(irrigation.last.at)}` : ''}
+            {irrigation.last.source ? `, ${SOURCE_TEXT[irrigation.last.source]}` : ''}:{' '}
             {irrigation.last.elapsed >= irrigation.last.planned
               ? `${formatVolume(mlForSeconds(irrigation.last.elapsed, lph))} por planta en ${formatDuration(irrigation.last.elapsed)}`
               : `${formatDuration(irrigation.last.elapsed)} de ${formatDuration(irrigation.last.planned)} (${formatVolume(mlForSeconds(irrigation.last.elapsed, lph))} por planta)`}

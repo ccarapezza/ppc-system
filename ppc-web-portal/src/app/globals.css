@@ -15,6 +15,8 @@
   --color-mask: #0e5c43;
   --color-mask-deep: #0a4634;
   --color-cobalt: #1452b8;
+  /* Segunda serie de los gráficos: con el cobalto se distingue también con daltonismo */
+  --color-copper: #b8651b;
   --color-signal: #ffd21f;
   --color-pad: #e2b04a;
   --color-online: #1fbf75;

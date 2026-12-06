@@ -48,3 +48,16 @@ export function parseNumber(text: string): number {
   const clean = text.trim().replace(',', '.');
   return clean === '' ? NaN : Number(clean);
 }
+
+// Cómo terminó un riego, con las palabras de la placa (irrigation::resultName)
+export const RESULT_TEXT = {
+  none: '',
+  ok: 'completo',
+  stopped: 'cortado a mano',
+  interrupted: 'interrumpido: apagaron la salida',
+  guard: 'lo cerró el guardián de la placa',
+  restart: 'cortado por un reinicio de la placa',
+} as const;
+
+// Quién pidió el riego
+export const SOURCE_TEXT = { manual: 'a mano', schedule: 'programado' } as const;
