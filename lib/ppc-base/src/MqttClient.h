@@ -39,7 +39,8 @@ public:
     void setDeviceInfo(const String& id, const String& name);
     // Set the device type reported in presence messages (e.g. "timer", "thermo")
     void setDeviceType(const String& type);
-    void publish(const char* topic, const char* payload);
+    // true si el mensaje salió hacia el servidor (sin acuse: puede perderse)
+    bool publish(const char* topic, const char* payload);
     // Se puede llamar varias veces: suma el tema. El callback es uno solo.
     void subscribe(const char* topic, std::function<void(String topic, String message)> callback);
     bool isConnected() { return mqttClient.connected(); }

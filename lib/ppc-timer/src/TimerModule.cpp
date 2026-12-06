@@ -15,8 +15,9 @@ TimerModule::TimerModule(DigitalOutput** outputs, int outputCount,
 
 void TimerModule::setup() {
     _alarms.initStorage();
-    // Reassign relay callbacks through the RelayPort interface
-    _alarms.reassignRelayFunctions(_relay);
+    // Reassign relay callbacks through the RelayPort interface (el relé de
+    // los horarios: conmuta igual y avisa que fue un horario)
+    _alarms.reassignRelayFunctions(_service.scheduledRelay());
     // Restore last manually-commanded output states (register in flash)
     _service.restoreOutputStates();
 }

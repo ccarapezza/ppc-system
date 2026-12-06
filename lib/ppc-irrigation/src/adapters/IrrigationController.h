@@ -12,6 +12,7 @@ void fillIrrigationStatus(JsonObject out, const IrrigationStatus& status);
 
 // Rutas HTTP de la página de la placa:
 //   GET  /irrigation
+//   GET  /irrigation/log     el registro de riegos
 //   POST /irrigation/start   seconds | ml
 //   POST /irrigation/stop
 //   POST /irrigation/config  lph, drippers

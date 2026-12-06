@@ -15,8 +15,8 @@
 // Tiny RTC (J9), DHT22 (J4), sonda DS18B20 (J5) y pantalla OLED (J7, opcional).
 // El caudalímetro (J6, GPIO5) todavía no tiene código.
 //
-// El canal 1 (electroválvula 1) es además un canal de riego por pulsos: ver
-// docs/riego/spec-1.4.md.
+// El canal 1 (electroválvula 1) es además un canal de riego por pulsos, con
+// registro de cada riego: ver docs/riego/spec-1.4.md y spec-1.5.md.
 //
 // Cableado de relés en orden: P0 -> IN1 ... P7 -> IN8. La dirección del PCF8574
 // se busca sola entre 0x20 y 0x27; el log dice cuál encontró.
@@ -52,6 +52,7 @@ static const char* const RELAY_LABELS[] = {"Electrov. 1", "Electrov. 2", "Bomba"
 PpcApplication app("PPC-RIEGO-C3", "full");  // mismos módulos (timer + thm + temp) que la variante full
 Pcf8574Bus expander(PCF8574_AUTO);         // 0x20-0x27, según los jumpers A0-A2
 DigitalOutput* outputs[RELAY_COUNT];
+TimerModule* timer;
 ThmModule* thm;
 TempModule* probe;
 IrrigationModule* riego;
@@ -84,6 +85,13 @@ void setup() {
     // directo en su estado guardado, sin parpadeos durante el reinicio
     std::vector<bool> saved;
     OutputStorage::loadStates(saved);
+    // Salvo la electroválvula del riego: arranca siempre cerrada. Si quedó
+    // guardada como encendida (pasaba hasta la 1.4.0), se corrige el archivo.
+    if (IRRIGATION_CHANNEL < (int)saved.size() && saved[IRRIGATION_CHANNEL]) {
+        saved[IRRIGATION_CHANNEL] = false;
+        OutputStorage::saveStates(saved);
+        app.logger().logf_P(LOG_WARNING, PSTR("La valvula de riego estaba guardada como encendida: corregido"));
+    }
 
     expander.begin(I2C_SDA_PIN, I2C_SCL_PIN);
     for (int i = 0; i < RELAY_COUNT; i++) {
@@ -91,9 +99,10 @@ void setup() {
         outputs[i]->begin(i < (int)saved.size() && saved[i]);
     }
 
-    app.addModule(new TimerModule(outputs, RELAY_COUNT,
-                                   app.mqtt(), app.logger(),
-                                   app.deviceId().c_str()));
+    timer = new TimerModule(outputs, RELAY_COUNT, app.mqtt(), app.logger(), app.deviceId().c_str());
+    // La válvula no se guarda encendida ni se vuelve a encender al arrancar
+    timer->service().setVolatileMask(1u << IRRIGATION_CHANNEL);
+    app.addModule(timer);
 
     thm = new ThmModule(DHT_PIN, app.mqtt(), app.logger(), app.deviceId().c_str());
     app.addModule(thm);
@@ -108,8 +117,13 @@ void setup() {
     riego = new IrrigationModule(*outputs[IRRIGATION_CHANNEL], IRRIGATION_CHANNEL, app.mqtt(),
                                       app.logger(), app.deviceId().c_str());
     app.addModule(riego);
+    // El riego anota quién abrió la válvula: una orden o un horario
+    timer->service().setOutputListener([](int channel, bool state, bool scheduled) {
+        if (channel == IRRIGATION_CHANNEL) riego->outputChanged(state, scheduled);
+    });
     // Una actualización reinicia la placa: que espere a que termine el riego
-    app.setBusyCheck([] { return riego->active(); });
+    // o a que cierren la válvula
+    app.setBusyCheck([] { return riego->busy(); });
 
     app.start();
 

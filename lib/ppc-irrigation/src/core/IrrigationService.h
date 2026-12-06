@@ -4,36 +4,20 @@
 // El pulso de riego de un canal: abre la válvula, cuenta el tiempo y la cierra.
 // Sin dependencias de Arduino: se prueba en la PC (pio test -e native).
 //
-// Reglas (docs/riego/spec-1.4.md):
+// Reglas (docs/riego/spec-1.4.md y spec-1.5.md):
 // - de 1 s a MAX_SECONDS, un pulso por vez;
 // - no arranca si la salida ya está encendida a mano;
 // - si alguien apaga la salida por otro lado, el pulso termina ahí;
-// - el estado "abierta" no se guarda en ningún lado: un reinicio la cierra.
+// - el estado "abierta" no se guarda en ningún lado: un reinicio la cierra;
+// - cada vez que se abre la válvula queda un evento en el registro, también
+//   cuando la encienden por fuera de acá (el interruptor de la salida, un
+//   horario): eso es una apertura "directa", sin tiempo de corte.
 #include <stdint.h>
 #include "Dosing.h"
+#include "IrrigationJournal.h"
 #include "ports/ValvePort.h"
 
 namespace irrigation {
-
-enum class Result : uint8_t {
-    None,         // todavía no hubo ningún pulso
-    Ok,           // terminó el tiempo pedido
-    Stopped,      // lo cortaron con la orden de cortar
-    Interrupted,  // apagaron la salida por otro lado
-    Guard,        // lo cerró el guardián (el programa principal no llegó a tiempo)
-    Restart,      // la placa se reinició en medio
-};
-
-inline const char* resultName(Result r) {
-    switch (r) {
-        case Result::Ok:          return "ok";
-        case Result::Stopped:     return "stopped";
-        case Result::Interrupted: return "interrupted";
-        case Result::Guard:       return "guard";
-        case Result::Restart:     return "restart";
-        default:                  return "none";
-    }
-}
 
 enum class StartError : uint8_t { None, Busy, OutputOn, BadDuration };
 
@@ -41,7 +25,7 @@ enum class StartError : uint8_t { None, Busy, OutputOn, BadDuration };
 inline const char* startErrorText(StartError e) {
     switch (e) {
         case StartError::Busy:        return "Ya hay un riego en curso";
-        case StartError::OutputOn:    return "La salida esta encendida a mano: apagala antes de regar";
+        case StartError::OutputOn:    return "La valvula ya esta abierta: apaga la salida antes de regar";
         case StartError::BadDuration: return "La duracion tiene que estar entre 1 segundo y 60 minutos";
         default:                      return "";
     }
@@ -52,11 +36,14 @@ struct Config {
     uint16_t drippers = 1;  // goteros del canal
 };
 
-struct LastPulse {
-    uint32_t planned = 0;  // segundos pedidos
-    uint32_t elapsed = 0;  // segundos que regó de verdad
-    Result result = Result::None;
-    uint32_t at = 0;       // inicio, época Unix (0 = la placa no tenía la hora)
+// El último riego es el último evento del registro
+typedef Event LastPulse;
+
+// Lo que se sabe, por fuera del registro, de un riego que quedó sin cerrar
+// cuando la placa se reinició (memoria que sobrevive al reinicio)
+struct RestartMark {
+    uint32_t seq = 0;      // 0 = no hay marca
+    uint32_t elapsed = 0;  // segundos que llevaba
 };
 
 class IrrigationService {
@@ -87,25 +74,27 @@ public:
 
     // ── Pulso ───────────────────────────────────────────────────────────────
     // nowMs: reloj monótono (millis). epoch: hora actual, 0 si no se sabe.
-    StartError start(uint32_t seconds, uint32_t nowMs, uint32_t epoch) {
+    StartError start(uint32_t seconds, uint32_t nowMs, uint32_t epoch, Source source = Source::Manual) {
         if (_active) return StartError::Busy;
         if (seconds < 1 || seconds > MAX_SECONDS) return StartError::BadDuration;
+        syncDirect(nowMs, epoch);  // que el registro esté al día con la salida
         if (_valve.isOpen()) return StartError::OutputOn;
         _active = true;
         _guardClosed = false;
         _total = seconds;
         _startMs = nowMs;
         _startEpoch = epoch;
+        _journal.open(Mode::Pulse, source, seconds, epoch, _config.lph, _config.drippers);
         _valve.open();
         _revision++;
         return StartError::None;
     }
 
     // Por cantidad: mL por gotero, con el caudal de los ajustes
-    StartError startMl(float ml, uint32_t nowMs, uint32_t epoch) {
+    StartError startMl(float ml, uint32_t nowMs, uint32_t epoch, Source source = Source::Manual) {
         uint32_t seconds = Dosing::secondsForMl(ml, _config.lph);
         if (seconds == 0) return StartError::BadDuration;
-        return start(seconds, nowMs, epoch);
+        return start(seconds, nowMs, epoch, source);
     }
 
     // Corta el pulso. false si no había ninguno.
@@ -117,17 +106,30 @@ public:
         return true;
     }
 
-    // Llamar seguido desde el programa principal
-    void tick(uint32_t nowMs) {
-        if (!_active) return;
-        if (_guardClosed) {
+    // Llamar seguido desde el programa principal. epoch: hora actual, 0 si no
+    // se sabe (hace falta para anotar una apertura directa).
+    void tick(uint32_t nowMs, uint32_t epoch = 0) {
+        if (!_active) {
+            syncDirect(nowMs, epoch);
+        } else if (_guardClosed) {
             finish(Result::Guard, _total);
         } else if (!_valve.isOpen()) {
             finish(Result::Interrupted, elapsed(nowMs));
         } else if (nowMs - _startMs >= _total * 1000UL) {
             _valve.close();
             finish(Result::Ok, _total);
+        } else {
+            _journal.progress(elapsed(nowMs));
         }
+        _hinted = false;  // el aviso de origen vale sólo hasta acá
+    }
+
+    // Quien enciende la salida por fuera de acá avisa de dónde vino la orden.
+    // Vale para la apertura que se detecte en el próximo tick(); sin aviso se
+    // anota como manual.
+    void hintSource(Source source) {
+        _hint = source;
+        _hinted = true;
     }
 
     // El guardián: lo llama un temporizador aparte cuando pasó el fin previsto
@@ -139,16 +141,23 @@ public:
         _guardClosed = true;
     }
 
-    // Al arrancar la placa, si había quedado un pulso sin terminar
-    void recordRestart(uint32_t planned, uint32_t elapsedSeconds, uint32_t epoch) {
-        _last.planned = planned;
-        _last.elapsed = elapsedSeconds > planned ? planned : elapsedSeconds;
-        _last.result = Result::Restart;
-        _last.at = epoch;
+    // Al arrancar la placa, con el registro ya cargado: si quedó un riego sin
+    // cerrar, lo cierra como "restart" con lo que se sepa de cuánto llevaba.
+    // true si había uno.
+    bool recoverRestart(const RestartMark& mark) {
+        if (!_journal.hasPending()) return false;
+        const Event& open = _journal.pending();
+        uint32_t done = open.elapsed;
+        if (mark.seq == open.seq && mark.elapsed > done) done = mark.elapsed;
+        if (open.mode == Mode::Pulse && done > open.planned) done = open.planned;
+        _journal.close(Result::Restart, done);
         _revision++;
+        return true;
     }
 
     bool active() const { return _active; }
+    // La válvula está abierta sin tiempo de corte (ya anotada en el registro)
+    bool directOpen() const { return _direct; }
     uint32_t total() const { return _active ? _total : 0; }
     uint32_t startEpoch() const { return _active ? _startEpoch : 0; }
 
@@ -160,26 +169,47 @@ public:
 
     uint32_t remaining(uint32_t nowMs) const { return _active ? _total - elapsed(nowMs) : 0; }
 
-    const LastPulse& last() const { return _last; }
+    const LastPulse& last() const { return _journal.last(); }
+
+    Journal& journal() { return _journal; }
+    const Journal& journal() const { return _journal; }
 
     // Cambia cada vez que cambia algo que hay que avisar (pulso o ajustes)
     uint32_t revision() const { return _revision; }
 
 private:
     void finish(Result result, uint32_t elapsedSeconds) {
-        _last.planned = _total;
-        _last.elapsed = elapsedSeconds;
-        _last.result = result;
-        _last.at = _startEpoch;
+        _journal.close(result, elapsedSeconds);
         _active = false;
         _guardClosed = false;
         _revision++;
     }
 
+    // Sin pulso en curso: mira si la válvula se abrió o se cerró por fuera
+    void syncDirect(uint32_t nowMs, uint32_t epoch) {
+        bool open = _valve.isOpen();
+        if (_direct && !open) {
+            _journal.close(Result::Ok, (nowMs - _startMs) / 1000UL);
+            _direct = false;
+            _revision++;
+        } else if (!_direct && open) {
+            _direct = true;
+            _startMs = nowMs;
+            _startEpoch = epoch;
+            _journal.open(Mode::Direct, _hinted ? _hint : Source::Manual, 0, epoch, _config.lph, _config.drippers);
+            _revision++;
+        } else if (_direct) {
+            _journal.progress((nowMs - _startMs) / 1000UL);
+        }
+    }
+
     ValvePort& _valve;
     Config _config;
-    LastPulse _last;
+    Journal _journal;
     bool _active = false;
+    bool _direct = false;
+    bool _hinted = false;
+    Source _hint = Source::Manual;
     volatile bool _guardClosed = false;
     uint32_t _total = 0;
     uint32_t _startMs = 0;

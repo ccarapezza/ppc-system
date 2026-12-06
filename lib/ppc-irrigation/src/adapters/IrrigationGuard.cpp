@@ -5,9 +5,9 @@
 #include <freertos/task.h>
 
 // Memoria que el ESP32 conserva al reiniciarse y pierde al cortar la luz
-struct PulseMark { uint32_t magic; uint32_t planned; uint32_t elapsed; uint32_t at; };
-static const uint32_t MARK_MAGIC = 0x21E60A01;
-static RTC_NOINIT_ATTR PulseMark mark;
+struct OpenMark { uint32_t magic; uint32_t seq; uint32_t elapsed; };
+static const uint32_t MARK_MAGIC = 0x21E60A02;  // cambia si cambia la estructura
+static RTC_NOINIT_ATTR OpenMark openMark;
 
 static const uint32_t ARM = 1;
 static const uint32_t DISARM = 2;
@@ -16,14 +16,17 @@ static void guardTask(void* arg) { static_cast<IrrigationGuard*>(arg)->run(); }
 
 IrrigationGuard::IrrigationGuard(irrigation::IrrigationService& service) : _service(service) {}
 
-void IrrigationGuard::begin() {
-    if (mark.magic == MARK_MAGIC && mark.planned > 0 && mark.planned <= irrigation::IrrigationService::MAX_SECONDS) {
-        _service.recordRestart(mark.planned, mark.elapsed, mark.at);
+irrigation::RestartMark IrrigationGuard::begin() {
+    irrigation::RestartMark found;
+    if (openMark.magic == MARK_MAGIC) {
+        found.seq = openMark.seq;
+        found.elapsed = openMark.elapsed;
     }
-    mark.magic = 0;
+    openMark.magic = 0;
     TaskHandle_t handle = nullptr;
     xTaskCreate(guardTask, "riego-guard", 4096, this, 2, &handle);
     _task = handle;
+    return found;
 }
 
 void IrrigationGuard::run() {
@@ -49,27 +52,31 @@ void IrrigationGuard::run() {
     }
 }
 
-void IrrigationGuard::arm(uint32_t totalSeconds, uint32_t epoch) {
-    mark = {MARK_MAGIC, totalSeconds, 0, epoch};
+void IrrigationGuard::mark(uint32_t seq) {
+    openMark = {MARK_MAGIC, seq, 0};
+}
+
+void IrrigationGuard::arm(uint32_t totalSeconds) {
     _waitMs = totalSeconds * 1000UL + irrigation::IrrigationService::GUARD_MARGIN_MS;
     if (_task) xTaskNotify(static_cast<TaskHandle_t>(_task), ARM, eSetBits);
 }
 
 void IrrigationGuard::progress(uint32_t elapsedSeconds) {
-    if (mark.magic == MARK_MAGIC) mark.elapsed = elapsedSeconds;
+    if (openMark.magic == MARK_MAGIC) openMark.elapsed = elapsedSeconds;
 }
 
 void IrrigationGuard::disarm() {
-    mark.magic = 0;
+    openMark.magic = 0;
     if (_task) xTaskNotify(static_cast<TaskHandle_t>(_task), DISARM, eSetBits);
 }
 
 #else  // ESP8266: sin tareas ni memoria que sobreviva al reinicio
 
 IrrigationGuard::IrrigationGuard(irrigation::IrrigationService& service) : _service(service) {}
-void IrrigationGuard::begin() {}
+irrigation::RestartMark IrrigationGuard::begin() { return irrigation::RestartMark(); }
 void IrrigationGuard::run() {}
-void IrrigationGuard::arm(uint32_t, uint32_t) {}
+void IrrigationGuard::mark(uint32_t) {}
+void IrrigationGuard::arm(uint32_t) {}
 void IrrigationGuard::progress(uint32_t) {}
 void IrrigationGuard::disarm() {}
 

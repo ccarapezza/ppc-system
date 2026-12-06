@@ -2,6 +2,7 @@
 #include <AsyncJson.h>
 #include <ESPAsyncWebServer.h>
 #include "IrrigationModule.h"
+#include "core/JournalJson.h"
 
 using namespace irrigation;
 
@@ -19,6 +20,11 @@ void fillIrrigationStatus(JsonObject out, const IrrigationStatus& s) {
     last["elapsed"] = s.last.elapsed;
     last["result"] = resultName(s.last.result);
     if (s.last.at) last["at"] = s.last.at;
+    if (s.last.seq) {
+        last["seq"] = s.last.seq;
+        last["mode"] = modeName(s.last.mode);
+        last["source"] = sourceName(s.last.source);
+    }
 }
 
 static void reply(AsyncWebServerRequest* request, IrrigationModule& module, bool success, const char* message) {
@@ -63,6 +69,22 @@ void registerIrrigationRoutes(AsyncWebServer& server, IrrigationModule& module) 
         }
         if (!any) return reply(request, module, false, "Falta lph o drippers");
         reply(request, module, ok, ok ? "" : "Valor fuera de rango (caudal 0.1 a 100 L/h, goteros 1 a 1000)");
+    });
+
+    // Antes que /irrigation: el servidor compara por prefijo
+    server.on("/irrigation/log", HTTP_GET, [&module](AsyncWebServerRequest* request) {
+        Journal journal = module.journal();
+        auto* response = new AsyncJsonResponse();
+        JsonObject root = response->getRoot().to<JsonObject>();
+        if (journal.hasPending()) fillEvent(root["open"].to<JsonObject>(), journal.pending());
+        JsonArray events = root["events"].to<JsonArray>();
+        for (uint8_t i = 0; i < journal.count(); i++) {
+            JsonObject item = events.add<JsonObject>();
+            fillEvent(item, journal.at(i));
+            item["sent"] = journal.at(i).sent;
+        }
+        response->setLength();
+        request->send(response);
     });
 
     server.on("/irrigation", HTTP_GET, [&module](AsyncWebServerRequest* request) {

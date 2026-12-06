@@ -4,7 +4,9 @@
 #include "Log.h"
 #include "MqttClient.h"
 #include "adapters/IrrigationController.h"
+#include "adapters/IrrigationLogStorage.h"
 #include "adapters/IrrigationStorage.h"
+#include "core/JournalJson.h"
 
 #if defined(ESP32)
 #include <freertos/FreeRTOS.h>
@@ -15,6 +17,8 @@ using namespace irrigation;
 
 // Mientras riega avisa seguido, para que la cuenta regresiva del portal no se atrase
 static const uint32_t ACTIVE_PUBLISH_MS = 5000;
+// Cada cuánto mira si hay eventos del registro para mandar a la nube
+static const uint32_t EVENT_CHECK_MS = 1000;
 
 // Hora actual en época Unix, 0 si la placa todavía no la tiene
 static uint32_t nowEpoch() {
@@ -52,42 +56,86 @@ void IrrigationModule::setup() {
         _service.setDrippers(config.drippers);
     }
     _savedConfig = _service.config();
-    _guard.begin();  // deja anotado un pulso que se haya cortado por reinicio
+    IrrigationLogStorage::load(_service.journal());
+    // Un riego que quedó sin cerrar (reinicio o corte de luz) se cierra acá
+    bool restarted = _service.recoverRestart(_guard.begin());
     _seenRevision = _service.revision();
-    _log.logf_P(LOG_INFO, PSTR("[RIEGO] Canal %d: goteros de %.1f L/h x %u"), _channel + 1,
-                _service.config().lph, (unsigned)_service.config().drippers);
-    if (_service.last().result == Result::Restart) {
-        _log.logf_P(LOG_WARNING, PSTR("[RIEGO] La placa se reinicio regando: llevaba %u de %u s"),
-                    (unsigned)_service.last().elapsed, (unsigned)_service.last().planned);
+    _log.logf_P(LOG_INFO, PSTR("[RIEGO] Canal %d: goteros de %.1f L/h x %u, %u riegos en el registro"),
+                _channel + 1, _service.config().lph, (unsigned)_service.config().drippers,
+                (unsigned)_service.journal().count());
+    if (restarted) {
+        _log.logf_P(LOG_WARNING, PSTR("[RIEGO] La placa se reinicio regando: llevaba %u s"),
+                    (unsigned)_service.last().elapsed);
     }
+    // loop() lo guarda en su primera vuelta si cambió algo
 }
 
 void IrrigationModule::loop() {
     uint32_t now = millis();
+    uint32_t epoch = nowEpoch();
     lock();
-    _service.tick(now);
+    _service.tick(now, epoch);
     bool isActive = _service.active();
     uint32_t revision = _service.revision();
     uint32_t total = _service.total();
-    uint32_t elapsed = _service.elapsed(now);
-    uint32_t startEpoch = _service.startEpoch();
     Config config = _service.config();
     LastPulse last = _service.last();
+    Event open = _service.journal().pending();  // seq 0: la válvula está cerrada
+    uint32_t journalRevision = _service.journal().revision();
     unlock();
 
-    // Pulso que empieza o termina
-    if (isActive && !_wasActive) {
-        _guard.arm(total, startEpoch);
-        _log.logf_P(LOG_INFO, PSTR("[RIEGO] Pulso de %u s (%.0f mL por gotero)"), (unsigned)total,
-                    Dosing::mlForSeconds(total, config.lph));
-    } else if (!isActive && _wasActive) {
-        _guard.disarm();
-        _log.logf_P(LOG_INFO, PSTR("[RIEGO] Fin (%s): %u de %u s"), resultName(last.result),
-                    (unsigned)last.elapsed, (unsigned)last.planned);
+    // La válvula se abrió o se cerró (un pulso o la salida encendida por fuera)
+    if (open.seq != _seenOpenSeq) {
+        if (_seenOpenSeq != 0) {
+            _guard.disarm();
+            _log.logf_P(LOG_INFO, PSTR("[RIEGO] Fin (%s): %u s, %.0f mL por gotero"), resultName(last.result),
+                        (unsigned)last.elapsed, last.ml());
+        }
+        if (open.seq != 0) {
+            _guard.mark(open.seq);
+            if (isActive) {
+                _guard.arm(total);
+                _log.logf_P(LOG_INFO, PSTR("[RIEGO] Pulso de %u s (%.0f mL por gotero), %s"), (unsigned)total,
+                            Dosing::mlForSeconds(total, config.lph), sourceName(open.source));
+            } else {
+                _log.logf_P(LOG_INFO, PSTR("[RIEGO] Valvula abierta sin tiempo de corte (%s)"),
+                            sourceName(open.source));
+            }
+        }
+        _seenOpenSeq = open.seq;
     }
-    if (isActive && now - _lastProgressMs >= 1000) {
+    if (open.seq != 0 && now - _lastProgressMs >= 1000) {
         _lastProgressMs = now;
-        _guard.progress(elapsed);
+        _guard.progress(open.elapsed);
+    }
+
+    // El registro cambió: a la memoria de la placa
+    if (journalRevision != _savedJournalRevision) {
+        lock();
+        Journal copy = _service.journal();
+        unlock();
+        // Si falla no se insiste hasta el próximo cambio: no desgastar la memoria
+        _savedJournalRevision = copy.revision();
+        if (!IrrigationLogStorage::save(copy)) {
+            _log.logf_P(LOG_ERR, PSTR("[RIEGO] No se pudo guardar el registro de riegos"));
+        }
+    }
+
+    // Eventos del registro que falta mandar a la nube, de a uno
+    if (now - _lastEventCheckMs >= EVENT_CHECK_MS) {
+        _lastEventCheckMs = now;
+        if (_mqtt.isConnected()) {
+            Event due;
+            lock();
+            const Event* next = _service.journal().nextToSend(now);
+            if (next) due = *next;
+            unlock();
+            if (due.seq != 0 && publishEvent(due)) {
+                lock();
+                _service.journal().markSent(due.seq, now);
+                unlock();
+            }
+        }
     }
 
     bool changed = revision != _seenRevision;
@@ -116,18 +164,18 @@ void IrrigationModule::registerRoutes(AsyncWebServer& server) {
 
 // ── Órdenes ─────────────────────────────────────────────────────────────────
 
-StartError IrrigationModule::start(uint32_t seconds) {
+StartError IrrigationModule::start(uint32_t seconds, Source source) {
     uint32_t epoch = nowEpoch();
     lock();
-    StartError error = _service.start(seconds, millis(), epoch);
+    StartError error = _service.start(seconds, millis(), epoch, source);
     unlock();
     return error;
 }
 
-StartError IrrigationModule::startMl(float ml) {
+StartError IrrigationModule::startMl(float ml, Source source) {
     uint32_t epoch = nowEpoch();
     lock();
-    StartError error = _service.startMl(ml, millis(), epoch);
+    StartError error = _service.startMl(ml, millis(), epoch, source);
     unlock();
     return error;
 }
@@ -175,6 +223,27 @@ bool IrrigationModule::active() {
     return isActive;
 }
 
+bool IrrigationModule::busy() {
+    lock();
+    bool isBusy = _service.active() || _valve.isOpen();
+    unlock();
+    return isBusy;
+}
+
+Journal IrrigationModule::journal() {
+    lock();
+    Journal copy = _service.journal();
+    unlock();
+    return copy;
+}
+
+void IrrigationModule::outputChanged(bool state, bool scheduled) {
+    if (!state) return;  // el cierre lo ve loop(); sólo interesa quién la abrió
+    lock();
+    _service.hintSource(scheduled ? Source::Schedule : Source::Manual);
+    unlock();
+}
+
 // ── Nube ────────────────────────────────────────────────────────────────────
 
 void IrrigationModule::handleMqttMessage(const String& topic, const String& message) {
@@ -186,12 +255,14 @@ void IrrigationModule::handleMqttMessage(const String& topic, const String& mess
 
     if (strcmp(type, "irrigation") == 0) {
         StartError error = StartError::None;
+        // Quien manda la orden puede decir que viene de una programación
+        Source source = strcmp(doc["source"] | "", "schedule") == 0 ? Source::Schedule : Source::Manual;
         if (doc["ml"].is<float>()) {
-            error = startMl(doc["ml"].as<float>());
+            error = startMl(doc["ml"].as<float>(), source);
         } else if (doc["seconds"].is<float>()) {
             float seconds = doc["seconds"].as<float>();
             if (seconds <= 0) stop();
-            else error = start((uint32_t)(seconds + 0.5f));
+            else error = start((uint32_t)(seconds + 0.5f), source);
         } else {
             return;
         }
@@ -221,4 +292,13 @@ void IrrigationModule::publishState() {
     String payload;
     serializeJson(doc, payload);
     _mqtt.publish(("devices/" + _deviceId + "/info").c_str(), payload.c_str());
+}
+
+// Un riego del registro, en un mensaje aparte: la nube guarda uno por riego
+bool IrrigationModule::publishEvent(const Event& event) {
+    JsonDocument doc;
+    fillEvent(doc["irrigationEvent"].to<JsonObject>(), event);
+    String payload;
+    serializeJson(doc, payload);
+    return _mqtt.publish(("devices/" + _deviceId + "/info").c_str(), payload.c_str());
 }

@@ -27,6 +27,10 @@ public:
     void handleMqttMessage(const String& topic, const String& message) override;
     void publishDeviceInfo() override;
 
+    // Para ajustar el manejo de salidas desde el programa de la placa
+    // (salidas volatiles, aviso de cambios). Antes de PpcApplication::start().
+    TimerService& service() { return _service; }
+
 private:
     GpioRelay        _relay;
     AlarmsManager&   _alarms;

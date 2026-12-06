@@ -114,17 +114,18 @@ void MqttClient::setDeviceType(const String& type) {
     deviceType = type;
 }
 
-void MqttClient::publish(const char* topic, const char* payload) {
-    if (mqttClient.connected()) {
-        bool success = mqttClient.publish(topic, payload);
-        if (success) {
-            logger.logf_P(LOG_INFO, PSTR("Published to %s"), topic);
-        } else {
-            logger.logf_P(LOG_WARNING, PSTR("Failed to publish to %s"), topic);
-        }
-    } else {
+bool MqttClient::publish(const char* topic, const char* payload) {
+    if (!mqttClient.connected()) {
         logger.logf_P(LOG_WARNING, PSTR("Cannot publish: MQTT not connected"));
+        return false;
     }
+    bool success = mqttClient.publish(topic, payload);
+    if (success) {
+        logger.logf_P(LOG_INFO, PSTR("Published to %s"), topic);
+    } else {
+        logger.logf_P(LOG_WARNING, PSTR("Failed to publish to %s"), topic);
+    }
+    return success;
 }
 
 void MqttClient::subscribe(const char* topic, std::function<void(String, String)> callback) {
