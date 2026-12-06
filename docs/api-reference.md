@@ -331,6 +331,70 @@ Updates the days of week for an alarm.
 
 ---
 
+## Irrigation Module API
+
+Provided by `lib/ppc-irrigation/src/adapters/IrrigationController.cpp`.
+Available on devices with the irrigation module (`ppc-riego-c3`, firmware 1.4+). Pulse irrigation on
+one channel: see `docs/riego/spec-1.4.md`.
+
+#### `GET /irrigation`
+
+Returns the state of the irrigation channel.
+
+**Response:**
+```json
+{
+    "channel": 0, "active": true,
+    "total": 225, "remaining": 180, "elapsed": 45,
+    "lph": 4, "drippers": 6, "maxSeconds": 3600,
+    "last": { "planned": 225, "elapsed": 225, "result": "ok", "at": 1796565731 }
+}
+```
+
+`total`, `remaining` and `elapsed` are seconds (0 when idle). `last.result` is one of `none`, `ok`,
+`stopped`, `interrupted`, `guard`, `restart`; `last.at` is the start time (Unix epoch), absent if the
+board had no time.
+
+---
+
+#### `POST /irrigation/start`
+
+Starts a pulse. The board counts the time and closes the valve by itself.
+
+**Parameters** (form data, one of):
+| Parameter | Description |
+|-----------|-------------|
+| `seconds` | Pulse length, 1 to 3600 |
+| `ml` | Amount per dripper; converted with the dripper flow (`seconds = ml × 3.6 / lph`) |
+
+**Response:**
+```json
+{ "success": true, "irrigation": { "…": "state, as in GET /irrigation" } }
+```
+
+On refusal `success` is `false` and `message` says why: a pulse is already running, the output is
+on by hand, or the length is out of range.
+
+---
+
+#### `POST /irrigation/stop`
+
+Stops the running pulse. `success` is `false` if there was none.
+
+---
+
+#### `POST /irrigation/config`
+
+Sets the channel settings (stored on the board).
+
+**Parameters** (form data, any):
+| Parameter | Description |
+|-----------|-------------|
+| `lph` | Flow of each dripper, 0.1 to 100 L/h |
+| `drippers` | Drippers on the channel, 1 to 1000 |
+
+---
+
 ## MQTT Protocol
 
 Broker: `mqtt.powerplantcontrol.com.ar:1883`
@@ -345,5 +409,8 @@ Device ID: WiFi MAC address with colons removed (e.g. `AABBCCDDEEFF`)
 | `devices/{id}/request_info` | IN | Request device info publish | _(empty or any)_ |
 | `devices/{id}/control` | IN | Remote relay control | `{"type":"digital_output","output_id":0,"state":true}` |
 | `devices/{id}/control_response` | OUT | Control acknowledgement | `{"success":true,"output_id":0,"state":true}` |
+| `devices/{id}/control` | IN | Start a pulse by time, by amount per dripper, or stop it (`seconds: 0`) | `{"type":"irrigation","channel":0,"seconds":225}` · `{"type":"irrigation","channel":0,"ml":250}` |
+| `devices/{id}/control` | IN | Irrigation channel settings | `{"type":"irrigation_config","channel":0,"lph":4}` · `{"type":"irrigation_config","channel":0,"drippers":6}` |
+| `devices/{id}/info` | OUT | Irrigation state: on change, every 5 s while watering, and with the periodic info | `{"irrigation":{…}}` (as `GET /irrigation`) |
 | `devices/{id}/link` | IN | Link confirmation from backend | `{"linked":true,"user_id":"…"}` |
 | `devices/{id}/unlink` | IN | Unlink confirmation | `{"unlinked":true}` |
