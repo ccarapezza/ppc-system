@@ -335,7 +335,8 @@ Updates the days of week for an alarm.
 
 Provided by `lib/ppc-irrigation/src/adapters/IrrigationController.cpp`.
 Available on devices with the irrigation module (`ppc-riego-c3`, firmware 1.4+). Pulse irrigation on
-one channel: see `docs/riego/spec-1.4.md`.
+one channel: see `docs/riego/spec-1.4.md`. Firmware 1.5 adds the irrigation journal
+(`docs/riego/spec-1.5.md`).
 
 #### `GET /irrigation`
 
@@ -347,13 +348,48 @@ Returns the state of the irrigation channel.
     "channel": 0, "active": true,
     "total": 225, "remaining": 180, "elapsed": 45,
     "lph": 4, "drippers": 6, "maxSeconds": 3600,
-    "last": { "planned": 225, "elapsed": 225, "result": "ok", "at": 1796565731 }
+    "last": { "planned": 225, "elapsed": 225, "result": "ok", "at": 1796565731,
+              "seq": 12, "mode": "pulse", "source": "manual" }
 }
 ```
 
 `total`, `remaining` and `elapsed` are seconds (0 when idle). `last.result` is one of `none`, `ok`,
-`stopped`, `interrupted`, `guard`, `restart`; `last.at` is the start time (Unix epoch), absent if the
-board had no time.
+`stopped`, `interrupted`, `guard`, `restart`; `last.at` is the start time (Unix epoch, UTC), absent if
+the board had no time. `last.seq`, `last.mode` and `last.source` (firmware 1.5+) come from the
+journal: see `GET /irrigation/log`. Since 1.5 the last watering survives a restart.
+
+---
+
+#### `GET /irrigation/log`
+
+Firmware 1.5+. Returns the irrigation journal: one event for every time the valve of the channel was
+open, whether by a pulse or by turning the output on. The board keeps the last 12.
+
+**Response:**
+```json
+{
+    "open": { "seq": 13, "at": 1796569200, "mode": "direct", "source": "schedule",
+              "planned": 0, "elapsed": 40, "ml": 44.4, "lph": 4, "drippers": 6, "result": "none" },
+    "events": [
+        { "seq": 12, "at": 1796565731, "mode": "pulse", "source": "manual",
+          "planned": 225, "elapsed": 225, "ml": 250, "lph": 4, "drippers": 6, "result": "ok", "sent": 2 }
+    ]
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `open` | The watering in progress; absent when the valve is closed |
+| `events` | Finished waterings, oldest first |
+| `seq` | Number of the watering on this board (1, 2, 3…) |
+| `at` | Start time (Unix epoch, UTC); absent if the board had no time |
+| `mode` | `pulse` (the board closes the valve by itself) or `direct` (the output was turned on, with no cut-off time) |
+| `source` | `manual` (an order: the watering button, the output switch) or `schedule` (a schedule of the board) |
+| `planned` | Seconds requested; 0 for `direct` |
+| `elapsed` | Seconds the valve was open |
+| `ml` | Estimated mL per dripper; the total is `ml × drippers` |
+| `result` | `ok`, `stopped`, `interrupted`, `guard` or `restart` (the board restarted or lost power with the valve open) |
+| `sent` | Times the event was published to the cloud (0 to 2) |
 
 ---
 
@@ -372,8 +408,9 @@ Starts a pulse. The board counts the time and closes the valve by itself.
 { "success": true, "irrigation": { "…": "state, as in GET /irrigation" } }
 ```
 
-On refusal `success` is `false` and `message` says why: a pulse is already running, the output is
-on by hand, or the length is out of range.
+On refusal `success` is `false` and `message` says why: a pulse is already running, the valve is
+already open (the output is on), or the length is out of range. A refused request is not recorded in
+the journal.
 
 ---
 
@@ -409,8 +446,9 @@ Device ID: WiFi MAC address with colons removed (e.g. `AABBCCDDEEFF`)
 | `devices/{id}/request_info` | IN | Request device info publish | _(empty or any)_ |
 | `devices/{id}/control` | IN | Remote relay control | `{"type":"digital_output","output_id":0,"state":true}` |
 | `devices/{id}/control_response` | OUT | Control acknowledgement | `{"success":true,"output_id":0,"state":true}` |
-| `devices/{id}/control` | IN | Start a pulse by time, by amount per dripper, or stop it (`seconds: 0`) | `{"type":"irrigation","channel":0,"seconds":225}` · `{"type":"irrigation","channel":0,"ml":250}` |
+| `devices/{id}/control` | IN | Start a pulse by time, by amount per dripper, or stop it (`seconds: 0`). Optional `"source":"schedule"` (1.5+) records the watering as scheduled; without it, as manual | `{"type":"irrigation","channel":0,"seconds":225}` · `{"type":"irrigation","channel":0,"ml":250}` |
 | `devices/{id}/control` | IN | Irrigation channel settings | `{"type":"irrigation_config","channel":0,"lph":4}` · `{"type":"irrigation_config","channel":0,"drippers":6}` |
 | `devices/{id}/info` | OUT | Irrigation state: on change, every 5 s while watering, and with the periodic info | `{"irrigation":{…}}` (as `GET /irrigation`) |
+| `devices/{id}/info` | OUT | One finished watering (firmware 1.5+). Published when the valve closes and again at least 5 minutes later; what could not be sent goes out on reconnection. Readers drop repeats by `seq` + `at` | `{"irrigationEvent":{…}}` (an event, as in `GET /irrigation/log`, without `sent`) |
 | `devices/{id}/link` | IN | Link confirmation from backend | `{"linked":true,"user_id":"…"}` |
 | `devices/{id}/unlink` | IN | Unlink confirmation | `{"unlinked":true}` |
