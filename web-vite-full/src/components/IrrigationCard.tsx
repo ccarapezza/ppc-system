@@ -5,6 +5,7 @@ import {
   formatClock, formatDuration, formatVolume, mlForSeconds, parseNumber, secondsForMl,
 } from '../lib/irrigation';
 import Card from './Card';
+import Modal from './Modal';
 
 // Riego por pulsos del canal 1: por cantidad (mL por planta) o por tiempo.
 // La cuenta la lleva la placa; acá sólo se muestra y se piden las órdenes.
@@ -20,8 +21,8 @@ interface IrrigationCardProps {
 type Mode = 'ml' | 'time';
 type Busy = 'start' | 'stop' | 'config' | null;
 
-// Pulsos más largos que esto piden confirmación
-const CONFIRM_OVER_SECONDS = 600;
+// Pulsos más largos que esto llevan un aviso en la confirmación
+const LONG_PULSE_SECONDS = 600;
 const STORAGE_KEY = 'ppc.riego';
 
 const RESULT_TEXT: Record<IrrigationState['last']['result'], string> = {
@@ -32,6 +33,9 @@ const RESULT_TEXT: Record<IrrigationState['last']['result'], string> = {
   guard: 'lo cerró el guardián de la placa',
   restart: 'cortado por un reinicio de la placa',
 };
+
+// Quién pidió el riego (lo informa el firmware 1.5 en adelante)
+const SOURCE_TEXT = { manual: 'a mano', schedule: 'programado' } as const;
 
 const flow = (lph: number) =>
   new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 }).format(lph);
@@ -44,6 +48,12 @@ function whenText(at: number): string {
   if (days === 0) return `hoy a las ${time}`;
   if (days === 1) return `ayer a las ${time}`;
   return `el ${date.toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' })} a las ${time}`;
+}
+
+// "a las 14:32": cuándo termina un riego que arranca ahora
+function endsAt(seconds: number): string {
+  const end = new Date(Date.now() + seconds * 1000);
+  return `a las ${end.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
 }
 
 function loadForm(): { mode: Mode; ml: string; min: string; sec: string } {
@@ -269,29 +279,63 @@ export default function IrrigationCard({ state, outputOn, onState }: IrrigationC
         </p>
 
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          {confirming ? (
-            <>
-              <span>
-                Vas a regar <b>{formatDuration(seconds)}</b> ({formatVolume(perPlant)} por planta).
-              </span>
-              <button type="button" onClick={start} disabled={busy !== null} className={PRIMARY}>Sí, regar</button>
-              <button type="button" onClick={() => setConfirming(false)} className={SECONDARY}>Cancelar</button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => (seconds > CONFIRM_OVER_SECONDS ? setConfirming(true) : start())}
-              disabled={!valid || manualOn || busy !== null}
-              className={`${PRIMARY} min-w-[8rem]`}
-            >
-              {busy === 'start' ? 'Enviando…' : 'Regar'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            disabled={!valid || manualOn || busy !== null}
+            className={`${PRIMARY} min-w-[8rem]`}
+          >
+            {busy === 'start' ? 'Enviando…' : 'Regar'}
+          </button>
         </div>
+
+        {/* Siempre se confirma antes de abrir la válvula, con lo que se va a regar */}
+        <Modal
+          title="¿Regar ahora?"
+          open={confirming && valid}
+          onClose={() => setConfirming(false)}
+          actions={
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setConfirming(false)} className={SECONDARY}>Cancelar</button>
+              <button type="button" onClick={start} disabled={busy !== null} className={PRIMARY}>
+                Regar {formatVolume(perPlant * drippers)}
+              </button>
+            </div>
+          }
+        >
+          <dl className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-600 dark:border-gray-600">
+            {([
+              ['Canal', String(state.channel + 1)],
+              ['Por planta', formatVolume(perPlant)],
+              ['Goteros', `${drippers} de ${flow(lph)} L/h`],
+              ['Total estimado', formatVolume(perPlant * drippers)],
+              ['Duración', `${formatDuration(seconds)} · termina ${endsAt(seconds)}`],
+            ] as const).map(([label, text]) => (
+              <div key={label} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
+                <dt className={`shrink-0 text-sm ${SOFT}`}>{label}</dt>
+                <dd className={`text-right tabular-nums ${label === 'Total estimado' ? 'text-lg font-bold' : 'font-semibold'}`}>{text}</dd>
+              </div>
+            ))}
+          </dl>
+          {seconds > LONG_PULSE_SECONDS && (
+            <p className="rounded-lg bg-yellow-100 px-3 py-2 text-sm font-medium text-gray-900">
+              Es un riego largo: más de 10 minutos con la válvula abierta.
+            </p>
+          )}
+          {drippers === 1 && (
+            <p className={`text-sm ${SOFT}`}>
+              El canal tiene cargado <b className="text-gray-800 dark:text-white">1 solo gotero</b>. Si hay más, el total
+              real es mayor: cambialo abajo, en «Goteros».
+            </p>
+          )}
+          <p className={`text-sm ${SOFT}`}>
+            La cantidad es estimada por el caudal de los goteros. Podés cortar el riego cuando quieras.
+          </p>
+        </Modal>
 
         {manualOn && (
           <p className={`mt-3 text-sm ${SOFT}`}>
-            La salida {state.channel + 1} está encendida a mano. Apagala en «Salidas» para regar por pulso.
+            La salida {state.channel + 1} está encendida, sin tiempo de corte. Apagala en «Salidas» para regar por pulso.
           </p>
         )}
         {error && <p role="alert" className="mt-3 text-sm font-medium text-red-600 dark:text-red-400">{error}</p>}
@@ -352,7 +396,8 @@ export default function IrrigationCard({ state, outputOn, onState }: IrrigationC
           {state.last.result !== 'none' && (
             <p className={`mt-3 ${SOFT}`}>
               <span className="text-gray-800 dark:text-white">Último riego</span>
-              {state.last.at ? ` ${whenText(state.last.at)}` : ''}:{' '}
+              {state.last.at ? ` ${whenText(state.last.at)}` : ''}
+              {state.last.source ? `, ${SOURCE_TEXT[state.last.source]}` : ''}:{' '}
               {state.last.elapsed >= state.last.planned
                 ? `${formatVolume(mlForSeconds(state.last.elapsed, lph))} por planta en ${formatDuration(state.last.elapsed)}`
                 : `${formatDuration(state.last.elapsed)} de ${formatDuration(state.last.planned)} (${formatVolume(mlForSeconds(state.last.elapsed, lph))} por planta)`}

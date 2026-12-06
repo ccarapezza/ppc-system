@@ -1,4 +1,5 @@
 import { ReactElement } from "preact/compat"
+import { useEffect } from "preact/hooks"
 import Button from "./Button"
 
 interface ModalProps {
@@ -16,12 +17,20 @@ export default function Modal({ title, children, actions, open, onClose, onTop }
         onClose && onClose()
     }
 
+    // Escape cierra, igual que la cruz
+    useEffect(() => {
+        if (!open || !onClose) return
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+    }, [open, onClose])
+
     if(!open){
         return (<></>)
     }
     return (
         <div className={`flex items-center justify-center min-h-screen bg-black absolute inset-0 bg-opacity-50 z-${onTop?"[999]":"50"}`}>
-            <div id="default-modal" tabindex={-1} aria-hidden="true" className="fixed inset-0 z-50 overflow-auto flex items-center justify-center">
+            <div id="default-modal" tabindex={-1} role="dialog" aria-modal="true" className="fixed inset-0 z-50 overflow-auto flex items-center justify-center">
                 <div class="relative p-4 w-full max-w-2xl max-h-full">
                     {/* Modal content */}
                     <div class="relative bg-white rounded-lg shadow dark:bg-gray-700">
@@ -34,7 +43,7 @@ export default function Modal({ title, children, actions, open, onClose, onTop }
                                 <svg class="w-3 h-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 14 14">
                                     <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m1 1 6 6m0 0 6 6M7 7l6-6M7 7l-6 6" />
                                 </svg>
-                                <span class="sr-only">Close modal</span>
+                                <span class="sr-only">Cerrar</span>
                             </button>
                         </div>
                         {/* Modal body */}

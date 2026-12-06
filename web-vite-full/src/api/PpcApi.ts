@@ -83,6 +83,9 @@ export interface IrrigationState {
         elapsed: number;
         result: 'none' | 'ok' | 'stopped' | 'interrupted' | 'guard' | 'restart';
         at?: number;         // inicio, época Unix
+        seq?: number;        // número del riego en el registro de la placa (1.5+)
+        mode?: 'pulse' | 'direct';
+        source?: 'manual' | 'schedule';
     };
 }
 
