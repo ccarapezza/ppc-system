@@ -72,7 +72,12 @@ export function LineChart({ title, unit, digits, series, window, range, axis: ax
 
   return (
     <section className="py-5" aria-label={title}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      {/* Con varias series, en el celular la lectura va en su propio renglón: así
+          el gráfico no se mueve bajo el dedo cuando los valores cambian de ancho */}
+      <div className={several
+        ? 'space-y-1 sm:flex sm:items-baseline sm:justify-between sm:gap-x-4 sm:space-y-0'
+        : 'flex items-baseline justify-between gap-x-4'}
+      >
         <h3 className="text-[17px] font-semibold">{title}</h3>
         <ul className="flex min-h-[26px] items-baseline gap-x-4 whitespace-nowrap">
           {series.map((s, i) => (
