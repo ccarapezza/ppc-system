@@ -8,6 +8,7 @@ Crea (o reutiliza) en el realm ppc:
 
 Uso:
   python3 provision_device.py AABBCCDDEEFF [--name "Carpa 1"] [--outputs 2] [--type board]
+  python3 provision_device.py AABBCCDDEEFF --name "Carpa 1" --update-only   (no crea: sólo actualiza)
 
 Lee credenciales de:
   infra/openremote/.env  -> OR_PPC_CLIENT_ID / OR_PPC_CLIENT_SECRET
@@ -153,16 +154,19 @@ def device_attributes(agent_id, mac, outputs, device_type=None, irrigation=False
 
     # Los usuarios restringidos (clientes) sólo ven atributos con
     # accessRestrictedRead y sólo modifican los que tienen accessRestrictedWrite.
+    # Historial: OpenRemote guarda un punto por cada valor recibido de todo
+    # atributo vinculado a un agente, salvo que diga storeDataPoints: false.
+    # Por eso se escribe siempre, también cuando no se quiere historial.
     def sensor(name, type_, path, match, label, units=None, history=True):
         meta = {
             "label": label,
             "readOnly": True,
             "accessRestrictedRead": True,
+            "storeDataPoints": history,
             "agentLink": link(subscriptionTopic=t_info, messageMatchPredicate=contains(match),
                               valueFilters=jsonpath(path)),
         }
         if history:
-            meta["storeDataPoints"] = True
             meta["ruleState"] = True
         if units:
             meta["units"] = units
@@ -195,17 +199,18 @@ def device_attributes(agent_id, mac, outputs, device_type=None, irrigation=False
         "deviceId": attr("deviceId", "text", mac, label="ID de la placa",
                          readOnly=True, accessRestrictedRead=True),
         "deviceType": attr("deviceType", "text", device_type, label="Tipo de placa", readOnly=True,
-                           accessRestrictedRead=True,
+                           accessRestrictedRead=True, storeDataPoints=False,
                            agentLink=link(subscriptionTopic=f"devices/{mac}/presence",
                                           valueFilters=jsonpath("$.device_type"))),
         # Código de vinculación vigente y el anterior (la placa los rota cada
         # 5 min y los publica retenidos). Sin accessRestrictedRead: un cliente
         # no los ve; los usa el portal (con su usuario de servicio) al vincular.
         "linkCode": attr("linkCode", "text", label="Código de vinculación", readOnly=True,
+                         storeDataPoints=False,
                          agentLink=link(subscriptionTopic=f"devices/{mac}/link_code",
                                         valueFilters=jsonpath("$.code"))),
         "linkCodePrevious": attr("linkCodePrevious", "text", label="Código de vinculación anterior",
-                                 readOnly=True,
+                                 readOnly=True, storeDataPoints=False,
                                  agentLink=link(subscriptionTopic=f"devices/{mac}/link_code",
                                                 valueFilters=jsonpath("$.previous"))),
         "online": attr("online", "boolean", label="En línea", readOnly=True,
@@ -244,9 +249,15 @@ def device_attributes(agent_id, mac, outputs, device_type=None, irrigation=False
 
 
 def irrigation_attributes(link, sensor, t_info, t_control, channel):
-    """Riego por pulsos en un canal (docs/riego/spec-1.4.md). La placa publica
-    su estado en info, dentro de "irrigation", y recibe las órdenes en control.
-    El portal reconoce una placa con riego por el atributo irrigation<N>Seconds."""
+    """Riego por pulsos en un canal (docs/riego/spec-1.4.md y spec-1.5.md). La
+    placa publica su estado en info, dentro de "irrigation", y recibe las
+    órdenes en control. El portal reconoce una placa con riego por el atributo
+    irrigation<N>Seconds.
+
+    El historial sale de un solo atributo, irrigation<N>Event: la placa (1.5 o
+    posterior) publica un mensaje {"irrigationEvent": {...}} por cada vez que
+    se abre la válvula. Los demás no guardan historial: repetirían el mismo
+    valor una vez por minuto."""
     p = f"irrigation{channel}"
     n = channel + 1
 
@@ -260,6 +271,7 @@ def irrigation_attributes(link, sensor, t_info, t_control, channel):
 
     def writable(name, type_, label, read=None, **cmd):
         return attr(name, type_, label=label, accessRestrictedRead=True, accessRestrictedWrite=True,
+                    storeDataPoints=False,
                     agentLink=link(publishTopic=t_control, writeValue=command(**cmd), **(read or {})))
 
     return {
@@ -276,16 +288,30 @@ def irrigation_attributes(link, sensor, t_info, t_control, channel):
                             read=state("lph"), kind="irrigation_config", field="lph"),
         f"{p}Drippers": writable(f"{p}Drippers", "positiveInteger", f"Riego canal {n}: goteros",
                                  read=state("drippers"), kind="irrigation_config", field="drippers"),
-        # Último pulso: lo pedido, lo que regó de verdad, cómo terminó
+        # Último riego: lo pedido, lo que regó de verdad, cómo terminó
         # (ok, stopped, interrupted, guard, restart) y cuándo empezó (época Unix)
         f"{p}LastPlanned": sensor(f"{p}LastPlanned", "positiveInteger", "$.irrigation.last.planned",
-                                  '"irrigation"', f"Riego canal {n}: último pulso pedido (s)", ["second"]),
+                                  '"irrigation"', f"Riego canal {n}: último pulso pedido (s)", ["second"],
+                                  history=False),
         f"{p}LastElapsed": sensor(f"{p}LastElapsed", "positiveInteger", "$.irrigation.last.elapsed",
-                                  '"irrigation"', f"Riego canal {n}: último pulso regado (s)", ["second"]),
+                                  '"irrigation"', f"Riego canal {n}: último pulso regado (s)", ["second"],
+                                  history=False),
         f"{p}LastResult": sensor(f"{p}LastResult", "text", "$.irrigation.last.result", '"irrigation"',
-                                 f"Riego canal {n}: cómo terminó el último pulso"),
+                                 f"Riego canal {n}: cómo terminó el último pulso", history=False),
         f"{p}LastAt": sensor(f"{p}LastAt", "positiveInteger", "$.irrigation.last.at", '"irrigation"',
                              f"Riego canal {n}: inicio del último pulso (época Unix)", history=False),
+        # Desde la 1.5: quién lo pidió (manual, schedule) y cómo (pulse = pulso
+        # con corte; direct = la salida encendida sin tiempo de corte)
+        f"{p}LastSource": sensor(f"{p}LastSource", "text", "$.irrigation.last.source", '"irrigation"',
+                                 f"Riego canal {n}: origen del último riego", history=False),
+        f"{p}LastMode": sensor(f"{p}LastMode", "text", "$.irrigation.last.mode", '"irrigation"',
+                               f"Riego canal {n}: modo del último riego", history=False),
+        # Registro de riegos: un punto del historial por cada apertura de la
+        # válvula. El objeto trae seq, at (época Unix, hora de la placa), mode,
+        # source, planned, elapsed, ml, lph, drippers y result. La placa repite
+        # cada evento una vez: quien lo lee descarta los repetidos por seq.
+        f"{p}Event": sensor(f"{p}Event", "JSONObject", "$.irrigationEvent", '"irrigationEvent"',
+                            f"Riego canal {n}: registro de riegos"),
     }
 
 
@@ -374,6 +400,9 @@ def main():
     ap.add_argument("--irrigation", action="store_true",
                     help="la placa riega por pulsos en el canal 1 (firmware 1.4 o posterior): "
                          "agrega los atributos irrigation0*")
+    ap.add_argument("--update-only", action="store_true",
+                    help="actualizar una placa que ya existe; si no hay ninguna con ese nombre, "
+                         "no la crea (evita duplicarla por un nombre mal escrito)")
     ap.add_argument("--type", dest="device_type",
                     help="tipo de placa (board, full, timer, thm...). Si no se indica, se toma "
                          "del próximo mensaje de presencia de la placa")
@@ -408,6 +437,8 @@ def main():
         orc.api("PUT", f"/asset/{existing['id']}", existing)
         asset_id = existing["id"]
         print(f"Asset actualizado: {name} ({asset_id})")
+    elif args.update_only:
+        sys.exit(f"No hay ninguna placa llamada «{name}»: no se creó nada (--update-only)")
     else:
         asset = orc.api("POST", "/asset", {
             "name": name, "type": "ThingAsset", "realm": REALM,

@@ -41,6 +41,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 REALM = "ppc"
 PORTAL_CLIENT = "ppc-portal"
+# Cuánto dura la sesión de un usuario sin volver a ingresar (30 días)
+SESSION_SECONDS = 30 * 24 * 3600
+# Vida del token de acceso del portal
+PORTAL_TOKEN_SECONDS = 300
 SERVICE_CLIENTS = {
     # cliente: (nombre, roles del cliente "openremote", variable del secret)
     "ppc-provisioner": ("PPC: alta de placas", {"read", "write"}, "OR_PPC_CLIENT"),
@@ -167,9 +171,17 @@ def main():
         "loginWithEmailAllowed": True, "duplicateEmailsAllowed": False, "rememberMe": True,
         "internationalizationEnabled": True, "supportedLocales": ["es", "en"], "defaultLocale": "es",
         "bruteForceProtected": True,
+        # Sesión de 30 días. El manager no toca un realm que ya existe al
+        # arrancar, pero sí cuando se lo edita desde su consola: por eso los
+        # compose llevan el mismo valor en OR_IDENTITY_SESSION_MAX_MINUTES
+        "ssoSessionIdleTimeout": SESSION_SECONDS, "ssoSessionMaxLifespan": SESSION_SECONDS,
+        # El portal renueva el token muchas veces con el mismo refresh token
+        # (varias pestañas, reintentos sin red): no tiene que ser de un solo uso
+        "revokeRefreshToken": False,
     })
     request("PUT", f"{base}/auth/admin/realms/master", token, {"bruteForceProtected": True})
-    print(f"Realm {REALM}: registro con email, español por defecto (es, en), protección contra fuerza bruta")
+    print(f"Realm {REALM}: registro con email, español por defecto (es, en), protección contra fuerza bruta, "
+          f"sesión de {SESSION_SECONDS // 86400} días")
     ensure_default_roles(admin, token)
 
     client = {
@@ -188,6 +200,9 @@ def main():
         "attributes": {
             "pkce.code.challenge.method": "S256",
             "post.logout.redirect.uris": "##".join(o + "/*" for o in origins),
+            # El realm de OpenRemote da tokens de 60 s (el manager los fija
+            # así); para el portal alcanza con renovar cada 5 minutos
+            "access.token.lifespan": str(PORTAL_TOKEN_SECONDS),
         },
     }
     existing = request("GET", f"{admin}/clients?clientId={PORTAL_CLIENT}", token)

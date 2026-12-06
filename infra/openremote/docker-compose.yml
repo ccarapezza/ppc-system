@@ -89,6 +89,12 @@ services:
       OR_WEBSERVER_ALLOWED_ORIGINS: ${OR_WEBSERVER_ALLOWED_ORIGINS:-}
       OR_SSL_PORT: ${OR_SSL_PORT:--1}
       OR_DEV_MODE: ${OR_DEV_MODE:-false}
+      # Sesión del portal: 30 días sin volver a ingresar (por defecto, 1 día).
+      # Vale cuando el manager crea o modifica un realm; al que ya existe se
+      # lo pone poc/setup_keycloak.py
+      OR_IDENTITY_SESSION_MAX_MINUTES: ${OR_IDENTITY_SESSION_MAX_MINUTES:-43200}
+      # Historial de sensores y riegos: ~14 meses (por defecto, 1 mes; es global)
+      OR_DATA_POINTS_MAX_AGE_WEEKS: ${OR_DATA_POINTS_MAX_AGE_WEEKS:-60}
 
       # Opt-in OpenTelemetry tracing to a local Alloy OTLP/HTTP receiver.
       OTEL_JAVAAGENT_ENABLED: ${OTEL_JAVAAGENT_ENABLED:-false}

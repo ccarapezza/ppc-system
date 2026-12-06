@@ -67,6 +67,14 @@ services:
       OR_SSL_PORT: "-1"
       OR_DEV_MODE: "false"
       OR_METRICS_ENABLED: "false"
+      # Sesión del portal: 30 días sin volver a ingresar (por defecto, 1 día).
+      # El manager lo usa cuando crea o modifica un realm (si no, al editarlo
+      # desde su consola volvería a 1 día); al realm que ya existe se lo pone
+      # infra/openremote/poc/setup_keycloak.py.
+      OR_IDENTITY_SESSION_MAX_MINUTES: "43200"
+      # Historial de sensores y riegos: ~14 meses (por defecto, 1 mes). Es un
+      # valor global: OpenRemote 1.34 no tiene retención por atributo.
+      OR_DATA_POINTS_MAX_AGE_WEEKS: "60"
       JAVA_OPTS_APPEND: -XX:InitialRAMPercentage=25 -XX:MaxRAMPercentage=65
     volumes:
       - manager-data:/storage
