@@ -180,6 +180,13 @@ def device_attributes(agent_id, mac, outputs, device_type=None):
                            "Memoria libre (bytes)"),
         "uptime": sensor("uptime", "positiveInteger", "$.uptime", '"uptime"',
                          "Tiempo encendido", ["second"], history=False),
+        # Para distinguir desde acá una placa que se reinicia (fuente, programa)
+        # de una que pierde el Wi-Fi. Las placas ESP8266 mandan sólo el motivo.
+        "resetReason": sensor("resetReason", "text", "$.reset", '"reset"', "Motivo del último arranque"),
+        "boots": sensor("boots", "positiveInteger", "$.boots", '"boots"',
+                        "Arranques desde que se enchufó"),
+        "wifiDrops": sensor("wifiDrops", "positiveInteger", "$.drops", '"drops"',
+                            "Caídas de Wi-Fi desde el arranque"),
         # Versión del firmware (la publica la placa junto con su diagnóstico)
         "firmwareVersion": sensor("firmwareVersion", "text", "$.fw", '"fw"', "Versión de firmware",
                                   history=False),
