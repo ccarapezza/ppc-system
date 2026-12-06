@@ -19,7 +19,9 @@ Log::Log(const char* host, uint16_t port, const char* appName, const char* hostn
 void Log::init() {
     Serial.begin(baudRate);
 #if defined(ESP32)
-    WiFi.mode(WIFI_AP_STA);  // prende la red antes de abrir el primer socket
+    // Prende la red antes de abrir el primer socket. Sólo como estación: la red
+    // propia la prende PpcApplication si corresponde (ver core/StartPolicy.h)
+    WiFi.mode(WIFI_STA);
 #endif
     udpClient.begin(0); // Comienza UDP en un puerto cualquiera // Inicializa Serial con los baudios proporcionados
     initialized = true;

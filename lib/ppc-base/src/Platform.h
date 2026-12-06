@@ -5,6 +5,24 @@
 // El resto del código incluye esto en vez de <ESP8266WiFi.h>.
 #include <Arduino.h>
 
+// Por qué arrancó la placa, en pocas letras: para el registro, la pantalla y la
+// nube. "caida de tension" es la fuente que no aguanta; "error" y "cuelgue",
+// el programa.
+const char* ppcResetReason();
+// Arranques desde que se enchufó: los reinicios lo suman y cortar la luz lo
+// vuelve a 1. ppcCountBoot() se llama una vez, al arrancar. 0 = no se sabe.
+uint16_t ppcCountBoot();
+uint16_t ppcBootCount();
+
+// Cómo prender la radio en este arranque (ver core/StartPolicy.h). Válido
+// después de ppcCountBoot(). hasWifi: la placa tiene un Wi-Fi cargado.
+#include "core/StartPolicy.h"
+ppc::StartPlan ppcStartPlan(bool hasWifi);
+// Reinicios involuntarios seguidos, contando el que trajo a este arranque
+uint8_t ppcUnexpectedStreak();
+// La placa lleva un buen rato encendida: el próximo reinicio no es "seguido"
+void ppcMarkStable();
+
 #if defined(ESP32)
 #include <WiFi.h>
 #include <esp_mac.h>
@@ -34,6 +52,9 @@ inline bool ppcWrongPassword(wl_status_t) { return false; }  // el ESP32 no lo d
 #include <esp_wifi.h>
 // Motivo (wifi_err_reason_t) del último corte de la estación; lo carga un evento
 extern volatile uint8_t ppcLastDisconnectReason;
+// Veces que se cayó el Wi-Fi desde el arranque (sin contar las pedidas)
+extern volatile uint16_t ppcWifiDrops;
+extern volatile bool ppcWifiWasUp;  // tiene IP: el próximo corte es una caída
 
 #else
 #include <ESP8266WiFi.h>

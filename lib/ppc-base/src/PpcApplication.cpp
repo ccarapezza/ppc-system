@@ -30,6 +30,13 @@
 #define PPC_AP_BACK_ON_MS 60000UL
 #endif
 
+// Arranque de la radio (ver core/StartPolicy.h): se decide en start()
+static bool apAtBoot = true;
+static bool radioPending = false;
+static uint32_t radioAt = 0;
+static uint32_t apBackOnMs = PPC_AP_BACK_ON_MS;
+static void startRadio();
+
 // Platform globals (ppc-base files reference these via extern declarations)
 PpcConnection ppcConnection;
 Log logger("192.168.0.214", 5140, "syslog", "esp8266", 115200);
@@ -53,6 +60,8 @@ void PpcApplication::init() {
 
     ::logger.init();
     ::logger.logf_P(LOG_INFO, PSTR("Booting %s..."), _deviceName);
+    uint16_t boots = ppcCountBoot();
+    ::logger.logf_P(LOG_INFO, PSTR("Arranque por: %s (numero %u desde que se enchufo)"), ppcResetReason(), boots);
 #if defined(ESP32) && defined(PPC_WIFI_TX_POWER)
     // Algunas SuperMini no conectan a potencia máxima (antena mal adaptada).
     // WiFi.setTxPower() no sirve acá: devuelve false hasta que llega el evento
@@ -66,7 +75,13 @@ void PpcApplication::init() {
     // Motivo del último corte, para el log (ver Connecting::loop)
     WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
         ppcLastDisconnectReason = info.wifi_sta_disconnected.reason;
+        // Sólo las caídas: no las desconexiones pedidas ni los intentos fallidos
+        if (info.wifi_sta_disconnected.reason != WIFI_REASON_ASSOC_LEAVE && ppcWifiWasUp) {
+            if (ppcWifiDrops < 0xFFFF) ppcWifiDrops = ppcWifiDrops + 1;
+        }
+        ppcWifiWasUp = false;
     }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+    WiFi.onEvent([](arduino_event_id_t) { ppcWifiWasUp = true; }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
 #endif
 #if defined(ESP32)
     // Una placa recién grabada trae la partición de archivos sin formato
@@ -149,15 +164,18 @@ void PpcApplication::start() {
         setDeviceSpaRoutes(spaRoutes, spaCount);
     }
 
-    // WiFi
-    ppcConnection.startAP();
-    String ssid, password;
-    if (WifiCredentialStorage::loadCredentials(ssid, password)) {
-        ::logger.logf_P(LOG_INFO, PSTR("Found saved credentials for: %s"), ssid.c_str());
-        ppcConnection.connectToNetwork(ssid.c_str(), password.c_str());
-    } else {
-        ::logger.logf_P(LOG_INFO, PSTR("No saved WiFi credentials, starting in AP mode"));
+    // WiFi: cuándo y cómo se prende lo decide el motivo del arranque
+    ppc::StartPlan plan = ppcStartPlan(WifiCredentialStorage::hasCredentials());
+    apAtBoot = plan.apAtBoot;
+    apBackOnMs = plan.careful ? plan.apBackOnMs : PPC_AP_BACK_ON_MS;
+    radioAt = millis() + plan.radioDelayMs;
+    radioPending = true;
+    if (plan.careful) {
+        ::logger.logf_P(LOG_WARNING, PSTR("Arranque cuidadoso: %u reinicios seguidos sin pedirlos, radio en %lu s"),
+                        (unsigned)ppcUnexpectedStreak(), (unsigned long)(plan.radioDelayMs / 1000));
     }
+    if (!apAtBoot) ::logger.logf_P(LOG_INFO, PSTR("Arranco sin la red propia: vuelve si no llego a la nube"));
+    if (plan.radioDelayMs == 0) startRadio();
 
     // Module setup (after platform services are ready)
     runtime.setupAll();
@@ -177,9 +195,28 @@ void PpcApplication::start() {
     ::logger.logf_P(LOG_INFO, PSTR("%s setup complete"), _deviceName);
 }
 
+// Prende la red propia (si toca en este arranque) y se conecta al Wi-Fi cargado
+static void startRadio() {
+    radioPending = false;
+    if (apAtBoot) ppcConnection.startAP();
+    String ssid, password;
+    if (WifiCredentialStorage::loadCredentials(ssid, password)) {
+        ::logger.logf_P(LOG_INFO, PSTR("Found saved credentials for: %s"), ssid.c_str());
+        ppcConnection.connectToNetwork(ssid.c_str(), password.c_str());
+    } else {
+        ::logger.logf_P(LOG_INFO, PSTR("No saved WiFi credentials, starting in AP mode"));
+    }
+}
+
 void PpcApplication::loop() {
     Provisioning config;
     if (DeviceConfig::handleSerial(_deviceId, config)) applyConfig(config);
+    if (radioPending && (int32_t)(millis() - radioAt) >= 0) startRadio();
+    static bool stable = false;
+    if (!stable && millis() >= ppc::StartPolicy::STABLE_MS) {
+        stable = true;
+        ppcMarkStable();  // el próximo reinicio ya no cuenta como "seguido"
+    }
     pauseCloudForLocalWeb();
     manageAccessPoint();
 
@@ -216,8 +253,9 @@ void PpcApplication::pauseCloudForLocalWeb() {
 // La red propia de la placa sirve para configurarla y vincularla. Con la placa
 // ya en la nube se apaga si nadie usa su página: la clave es la misma en todas
 // las placas, y un celular que la tiene guardada se conecta solo a una red sin
-// internet. Vuelve al reiniciar la placa, o si pasa un rato sin nube (se cortó
-// el Wi-Fi, cambió la clave, no hay internet) para poder arreglarlo desde ahí.
+// internet. Vuelve al enchufar la placa (no si se reinició sola: ver
+// core/StartPolicy.h), o si pasa un rato sin nube (se cortó el Wi-Fi, cambió
+// la clave, no hay internet) para poder arreglarlo desde ahí.
 void PpcApplication::manageAccessPoint() {
     static uint32_t lastCheck = 0;
     static uint32_t apOnSince = 0;
@@ -248,7 +286,9 @@ void PpcApplication::manageAccessPoint() {
     if (mqttClient.isPaused()) { lost = false; return; }
     if (!lost) cloudLostSince = now;
     lost = true;
-    if (!ppcConnection.isApOn() && now - cloudLostSince >= PPC_AP_BACK_ON_MS) {
+    // Con la radio todavía en espera no hay red propia que valga
+    if (radioPending) { lost = false; return; }
+    if (!ppcConnection.isApOn() && now - cloudLostSince >= apBackOnMs) {
         ::logger.logf_P(LOG_INFO, PSTR("Sin nube hace %lus: prendo la red propia"), (unsigned long)((now - cloudLostSince) / 1000));
         ppcConnection.startAP();
         apOnSince = millis();
@@ -270,11 +310,18 @@ void PpcApplication::publishPeriodically() {
     wasConnected = connected;
 }
 
-// Estado de la placa, útil para soporte: señal Wi-Fi, memoria libre y uptime
+// Estado de la placa, útil para soporte: señal Wi-Fi, memoria libre, uptime y
+// por qué arrancó. Con "reset" y "boots" se distingue desde la nube una placa
+// que se reinicia (fuente, programa) de una que pierde el Wi-Fi ("drops").
 void PpcApplication::publishDiagnostics() {
     String payload = "{\"rssi\":" + String(WiFi.RSSI())
                    + ",\"freeHeap\":" + String(ESP.getFreeHeap())
                    + ",\"uptime\":" + String(millis() / 1000)
-                   + ",\"fw\":\"" + ota::runningFirmware().version + "\"}";
+                   + ",\"reset\":\"" + ppcResetReason() + "\"";
+    if (ppcBootCount()) payload += ",\"boots\":" + String(ppcBootCount());
+#if defined(ESP32)
+    payload += ",\"drops\":" + String(ppcWifiDrops);
+#endif
+    payload += String(",\"fw\":\"") + ota::runningFirmware().version + "\"}";
     mqttClient.publish(("devices/" + _deviceId + "/info").c_str(), payload.c_str());
 }
