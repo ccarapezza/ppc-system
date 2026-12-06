@@ -95,6 +95,8 @@ Además, la actualización por Wi-Fi espera también si la válvula está abiert
 
 El historial se guarda **60 semanas** (unos 14 meses) para todos los atributos.
 
+Desde la 1.5.1, mientras un sensor falla la placa no manda sus lecturas (sólo `sensorOk` o `probeOk` en falso): el historial queda con un hueco. Hasta la 1.5.0 mandaba un 0, que quedaba guardado como medición.
+
 El valor actual de `irrigation0Event` no es necesariamente el último riego (por los reenvíos): para eso están `irrigation0Last*`.
 
 ## 6. Portal

@@ -102,7 +102,7 @@ En la 1.5.0 la válvula **arranca siempre cerrada**: nunca se guarda como encend
 
 ## Para que sepas
 
-- **Cuando un sensor falla, la placa manda 0 y eso queda en el historial.** En «Riego C3» se ve una caída de la sonda a 0 °C el primer día, y por eso su mínima figura en 0. Se arregla en el firmware (no mandar la lectura si el sensor falló); no lo toqué porque no era parte de esto.
+- **Cuando un sensor fallaba, la placa mandaba 0 y eso quedaba en el historial.** Corregido el mismo día con la 1.5.1: ver [más abajo](#después-la-151-y-el-sensor-que-mandaba-0).
 - **La válvula de «Riego C3» estuvo abierta el 5/12 de 17:26 a 18:17** (51 minutos, con la salida encendida sin tiempo de corte). No figura como riego porque fue con la 1.4.0.
 - **La página local de las placas sigue siendo la anterior.** Para tener ahí la confirmación hay que grabarla por USB, y eso borra el Wi-Fi, el alta y el registro de riegos.
 - **Mientras la página de la placa está abierta, la placa pausa la nube.** Los riegos de ese rato llegan al historial cuando la cierran.
@@ -115,7 +115,38 @@ En la 1.5.0 la válvula **arranca siempre cerrada**: nunca se guarda como encend
 
 1. Pulsos programados por cantidad (hora, días, mL) y edición de horarios desde el portal.
 2. Tope de tiempo para la válvula abierta a mano.
-3. No guardar lecturas cuando el sensor falla.
-4. Canal 2 y manejo de la bomba.
-5. Caudalímetro, para medir en vez de estimar.
-6. Más lugar para el firmware en el C3.
+3. Canal 2 y manejo de la bomba.
+4. Caudalímetro, para medir en vez de estimar.
+5. Más lugar para el firmware en el C3.
+
+## Después: la 1.5.1 y el sensor que mandaba 0
+
+Hecho el mismo 6/12, a pedido.
+
+**Qué pasaba.** La placa publicaba el valor con que arranca (0) cuando un sensor todavía no había leído o no estaba conectado, junto con el aviso de «sensor en falla». La nube guarda como medición todo valor que recibe, así que el 0 quedaba en el historial:
+
+- en «Riego C3», tres ceros de la sonda el 5/12, cada uno en el primer mensaje después de un reinicio (la sonda recién leía a los 5 segundos de arrancar);
+- en el C3 de pruebas, que no tiene sensores conectados, una línea en 0 desde que se registró.
+
+**Qué cambió (firmware 1.5.1).**
+
+- Con un sensor en falla la placa informa sólo que falla, sin lecturas. El historial queda con un hueco en vez de un 0; el portal ya mostraba el aviso de sensor en la vista Estado.
+- Tampoco repite la última lectura buena mientras el sensor falla.
+- La sonda lee una vez al arrancar, antes del primer mensaje (el sensor de ambiente ya lo hacía).
+- La página de la placa no cambia: ya mostraba «sin lectura» en ese caso.
+
+**Los ceros que ya estaban guardados** se borraron de la base de producción: sólo las lecturas en 0 guardadas mientras la propia placa informaba el sensor en falla (3 de la sonda de «Riego C3» y 1078 por sensor del C3 de pruebas). Antes se exportaron a `~/ppc-ws/backups/historial-ceros-borrados-2026-12-06.csv`.
+
+**Estado.** La 1.5.1 quedó instalada por Wi-Fi en las dos C3 (C3 de pruebas 20:20, «Riego C3» 20:48), sin mandarles ninguna orden. «Riego C3» siguió en reposo y con las cuatro salidas apagadas.
+
+| Prueba | Resultado |
+|---|---|
+| Pruebas en PC del firmware | 64 de 64 (9 nuevas: qué informa la placa con el sensor bien y en falla) |
+| Las demás placas | Compilan las diez; la 1.5.1 pesa 448 bytes más que la 1.5.0 |
+| C3 de pruebas (sin sensores), escuchando el broker | Con la 1.5.0 mandaba `"temperature":0 … "sensorOk":false`; con la 1.5.1, sólo `"sensorOk":false`. La nube dejó de guardar lecturas suyas |
+| «Riego C3» (con sensores), escuchando el broker | El primer mensaje después del reinicio ya trae ambiente y sonda con lecturas reales |
+| Portal en producción | 19 de 19: la mínima de la sonda de «Riego C3» pasó de 0 a 20,7 °C en 7 y 30 días; el C3 de pruebas figura «sin lecturas» en vez de una línea en 0 |
+
+No se probó desconectar un sensor de «Riego C3» con la placa andando: ese caso está cubierto por las pruebas en PC y por el C3 de pruebas, que nunca tuvo sensores.
+
+**Para tener en cuenta.** La señal Wi-Fi de «Riego C3» es muy débil: −91 dBm de promedio desde que se instaló. La primera descarga de la 1.5.1 falló y la placa la reintentó sola 15 minutos después.
