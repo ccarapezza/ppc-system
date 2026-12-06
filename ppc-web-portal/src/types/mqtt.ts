@@ -49,11 +49,37 @@ export interface Alarm {
   description?: string;
 }
 
+// Cómo terminó un pulso de riego (del firmware, irrigation::resultName)
+export type IrrigationResult = 'none' | 'ok' | 'stopped' | 'interrupted' | 'guard' | 'restart';
+
+// Riego por pulsos de un canal (firmware 1.4+, docs/riego/spec-1.4.md)
+export interface Irrigation {
+  // 0 = canal 1
+  channel: number;
+  // Segundos del pulso en curso; 0 = no está regando
+  total: number;
+  // Segundos que faltaban cuando la placa lo informó (remainingAt, en ms)
+  remaining: number;
+  remainingAt?: number;
+  // Ajustes del canal: caudal de cada gotero (L/h) y cantidad de goteros
+  lph: number;
+  drippers: number;
+  last?: {
+    planned: number;
+    elapsed: number;
+    result: IrrigationResult;
+    // Inicio del pulso, época Unix en segundos
+    at?: number;
+  };
+}
+
 // DeviceInfo compuesto: cada módulo aporta campos opcionales
 export interface DeviceInfo {
   // Timer module
   digitalOutputs?: DigitalOutput[];
   alarms?: Alarm[];
+  // Irrigation module
+  irrigation?: Irrigation;
   // THM module (DHT22)
   temperature?: number;
   humidity?: number;

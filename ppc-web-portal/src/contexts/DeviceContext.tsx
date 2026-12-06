@@ -34,6 +34,7 @@ const OFFLINE_HELP = 'La placa está sin conexión, la orden no se envió.';
 const outputKey = (deviceId: string, outputId: number) => `${deviceId}:${outputId}`;
 
 export type LinkResult = { ok: true; name?: string } | { ok: false; error: string };
+export type WriteResult = { ok: true } | { ok: false; error: string };
 
 interface DeviceContextType {
   devices: Device[];
@@ -50,6 +51,9 @@ interface DeviceContextType {
   unlinkDevice: (deviceId: string) => Promise<LinkResult>;
   requestDeviceInfo: (deviceId: string) => void;
   controlDigitalOutput: (deviceId: string, outputId: number, state: boolean) => void;
+  // Escribe un atributo de la placa (una orden). Resuelve cuando la nube la
+  // aceptó: que la placa la haya cumplido se ve después, en sus datos.
+  writeDeviceAttribute: (deviceId: string, name: string, value: unknown) => Promise<WriteResult>;
   reconnect: () => void;
 }
 
@@ -210,6 +214,21 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       });
   }, [refresh, clearPending, clearOutputError, failOutput]);
 
+  const writeDeviceAttribute = useCallback(async (deviceId: string, name: string, value: unknown): Promise<WriteResult> => {
+    const token = tokenRef.current;
+    const device = devicesRef.current.find((d) => d.device_id === deviceId);
+    if (!token || !device?.asset_id) return { ok: false, error: 'Tu sesión venció, volvé a ingresar.' };
+    if (!device.is_online) return { ok: false, error: OFFLINE_HELP };
+    try {
+      await writeAttribute(token, device.asset_id, name, value);
+      refresh();
+      return { ok: true };
+    } catch (err) {
+      console.error(`[OR] Error al escribir ${name}:`, err);
+      return { ok: false, error: 'No se pudo enviar la orden a la nube. Probá de nuevo.' };
+    }
+  }, [refresh]);
+
   const requestDeviceInfo = useCallback(() => { refresh(); }, [refresh]);
 
   // Vincular / desvincular pasa por el servidor del portal (/api/devices/link),
@@ -261,9 +280,10 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     unlinkDevice,
     requestDeviceInfo,
     controlDigitalOutput,
+    writeDeviceAttribute,
     reconnect: requestDeviceInfo,
   }), [devices, deviceInfos, isConnected, error, pendingOutputs, outputErrors, linkDeviceByCode, unlinkDevice,
-       requestDeviceInfo, controlDigitalOutput]);
+       requestDeviceInfo, controlDigitalOutput, writeDeviceAttribute]);
 
   return <DeviceContext.Provider value={contextValue}>{children}</DeviceContext.Provider>;
 };

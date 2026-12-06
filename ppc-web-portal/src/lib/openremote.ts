@@ -5,7 +5,7 @@
 // (ver infra/openremote/poc/provision_device.py): deviceId, deviceType,
 // online, temperature, humidity, vpd, stage, sensorOk, output0..N, etc.
 import { config } from './config';
-import type { Device, DeviceInfo, DeviceType, DigitalOutput, VpdStage } from '@/types/mqtt';
+import type { Device, DeviceInfo, DeviceType, DigitalOutput, Irrigation, IrrigationResult, VpdStage } from '@/types/mqtt';
 
 interface OrAttribute {
   name: string;
@@ -84,6 +84,27 @@ export function toDevice(asset: OrAsset, userId?: string): Device {
   };
 }
 
+// Riego del canal 1: la placa lo tiene si existe el atributo irrigation0Seconds
+// (lo crea provision_device.py --irrigation)
+function toIrrigation(asset: OrAsset): Irrigation | undefined {
+  if (asset.attributes.irrigation0Seconds === undefined) return undefined;
+  const result = value<IrrigationResult>(asset, 'irrigation0LastResult') ?? 'none';
+  return {
+    channel: 0,
+    total: value<number>(asset, 'irrigation0Seconds') ?? 0,
+    remaining: value<number>(asset, 'irrigation0Remaining') ?? 0,
+    remainingAt: asset.attributes.irrigation0Remaining?.timestamp,
+    lph: value<number>(asset, 'irrigation0Lph') || 4,
+    drippers: value<number>(asset, 'irrigation0Drippers') || 1,
+    last: result === 'none' ? undefined : {
+      planned: value<number>(asset, 'irrigation0LastPlanned') ?? 0,
+      elapsed: value<number>(asset, 'irrigation0LastElapsed') ?? 0,
+      result,
+      at: value<number>(asset, 'irrigation0LastAt') || undefined,
+    },
+  };
+}
+
 export function toDeviceInfo(asset: OrAsset): DeviceInfo {
   const outputs: DigitalOutput[] = Object.keys(asset.attributes)
     .map((name) => /^output(\d+)$/.exec(name))
@@ -93,6 +114,7 @@ export function toDeviceInfo(asset: OrAsset): DeviceInfo {
 
   return {
     digitalOutputs: outputs.length > 0 ? outputs : undefined,
+    irrigation: toIrrigation(asset),
     temperature: value<number>(asset, 'temperature'),
     humidity: value<number>(asset, 'humidity'),
     vpd: value<number>(asset, 'vpd'),

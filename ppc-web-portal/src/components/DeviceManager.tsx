@@ -90,6 +90,12 @@ function Readings({ device, info }: { device: Device; info?: DeviceInfo }) {
             ))}
           </dl>
         ))}
+      {device.is_online && info?.irrigation && info.irrigation.total > 0 && (
+        <p className="flex items-center gap-2 text-[14px] font-medium">
+          <span className="size-2.5 rounded-full bg-online" aria-hidden />
+          Regando el canal {info.irrigation.channel + 1}
+        </p>
+      )}
       {outputs.length > 0 && (
         <div className={`flex items-center gap-3 ${dim}`}>
           <span className="text-[13px] text-ink-soft">Salidas</span>

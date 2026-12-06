@@ -2,8 +2,9 @@
 
 import { pendingKey, useDevices } from '@/contexts/DeviceContext';
 import { useAuth } from 'react-oidc-context';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import type { Device } from '@/types/mqtt';
+import { IrrigationPanel } from './modules/IrrigationPanel';
 import { TimerPanel } from './modules/TimerPanel';
 import { ThmPanel } from './modules/ThmPanel';
 import { TempPanel } from './modules/TempPanel';
@@ -15,7 +16,7 @@ interface DeviceDetailProps {
 
 export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) => {
   const auth = useAuth();
-  const { deviceInfos, pendingOutputs, outputErrors, error, requestDeviceInfo, controlDigitalOutput } = useDevices();
+  const { deviceInfos, pendingOutputs, outputErrors, error, requestDeviceInfo, controlDigitalOutput, writeDeviceAttribute } = useDevices();
 
   const deviceInfo = deviceInfos.get(device.device_id);
   // Sólo se muestra "cargando" la primera vez; después el contexto
@@ -51,6 +52,11 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
   const handleOutputToggle = (outputId: number, currentState: boolean) => {
     controlDigitalOutput(device.device_id, outputId, !currentState);
   };
+
+  const deviceId = device.device_id;
+  const writeAttribute = useCallback(
+    (name: string, value: unknown) => writeDeviceAttribute(deviceId, name, value), [deviceId, writeDeviceAttribute]);
+  const refreshInfo = useCallback(() => requestDeviceInfo(deviceId), [deviceId, requestDeviceInfo]);
 
   const formatTime = (timeString: string) => {
     try {
@@ -145,6 +151,18 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
                   <h3 className="text-[17px] font-semibold">Hora de la placa</h3>
                   <p className="font-mono text-[18px] tabular-nums">{formatTime(deviceInfo.time.time)}</p>
                 </section>
+              )}
+
+              {/* Riego por pulsos: lo tienen las placas con el módulo (firmware 1.4+) */}
+              {deviceInfo.irrigation && (
+                <IrrigationPanel
+                  deviceId={deviceId}
+                  irrigation={deviceInfo.irrigation}
+                  outputOn={deviceInfo.digitalOutputs?.find((o) => o.id === deviceInfo.irrigation?.channel)?.state === true}
+                  online={device.is_online}
+                  write={writeAttribute}
+                  refresh={refreshInfo}
+                />
               )}
 
               {/* Module panels — composable por tipo de dispositivo */}
