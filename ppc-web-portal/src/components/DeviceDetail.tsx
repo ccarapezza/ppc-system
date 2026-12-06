@@ -1,7 +1,7 @@
 'use client';
 
 import { pendingKey, useDevices } from '@/contexts/DeviceContext';
-import { useAuth } from 'react-oidc-context';
+import { useSession } from '@/contexts/SessionContext';
 import { useCallback, useEffect } from 'react';
 import type { Device } from '@/types/mqtt';
 import { IrrigationPanel } from './modules/IrrigationPanel';
@@ -15,14 +15,14 @@ interface DeviceDetailProps {
 }
 
 export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) => {
-  const auth = useAuth();
+  const { user } = useSession();
   const { deviceInfos, pendingOutputs, outputErrors, error, requestDeviceInfo, controlDigitalOutput, writeDeviceAttribute } = useDevices();
 
   const deviceInfo = deviceInfos.get(device.device_id);
   // Sólo se muestra "cargando" la primera vez; después el contexto
   // actualiza los datos en el lugar
   const isLoading = !deviceInfo;
-  const isOwnDevice = device.user_id === auth.user?.profile.sub;
+  const isOwnDevice = device.user_id === user?.sub;
 
   // Pedir datos frescos al abrir (el contexto ya hace el polling)
   useEffect(() => {
@@ -157,6 +157,7 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
               {deviceInfo.irrigation && (
                 <IrrigationPanel
                   deviceId={deviceId}
+                  deviceName={device.device_name}
                   irrigation={deviceInfo.irrigation}
                   outputOn={deviceInfo.digitalOutputs?.find((o) => o.id === deviceInfo.irrigation?.channel)?.state === true}
                   online={device.is_online}
@@ -173,6 +174,7 @@ export const DeviceDetail: React.FC<DeviceDetailProps> = ({ device, onClose }) =
                   pendingOutputIds={pendingOutputIds}
                   outputErrors={outputErrorById}
                   online={device.is_online}
+                  irrigation={deviceInfo.irrigation}
                   onOutputToggle={handleOutputToggle}
                 />
               )}

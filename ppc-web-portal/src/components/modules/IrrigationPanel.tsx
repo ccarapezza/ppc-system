@@ -7,10 +7,12 @@ import {
   MAX_DRIPPERS, MAX_LPH, MAX_SECONDS, MIN_LPH,
   formatClock, formatDuration, formatVolume, mlForSeconds, parseNumber, secondsForMl,
 } from '@/lib/irrigation';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Panel, number } from './Panel';
 
 interface IrrigationPanelProps {
   deviceId: string;
+  deviceName: string;
   irrigation: Irrigation;
   // La salida del canal está encendida (por el pulso o a mano)
   outputOn: boolean;
@@ -25,8 +27,8 @@ type Busy = 'start' | 'stop' | 'config' | null;
 
 // Cuánto se espera a que la placa confirme una orden
 const CONFIRM_TIMEOUT_MS = 12000;
-// Pulsos más largos que esto piden confirmación
-const CONFIRM_OVER_SECONDS = 600;
+// Pulsos más largos que esto llevan un aviso en la confirmación
+const LONG_PULSE_SECONDS = 600;
 
 const resultText: Record<IrrigationResult, string> = {
   none: '',
@@ -49,6 +51,12 @@ function whenText(at: number): string {
   return `el ${date.toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' })} a las ${time}`;
 }
 
+// "a las 14:32": cuándo termina un riego que arranca ahora
+function endsAt(seconds: number): string {
+  const end = new Date(Date.now() + seconds * 1000);
+  return `a las ${end.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+}
+
 // Lo que se cargó la última vez, por placa
 function loadForm(deviceId: string): { mode: Mode; ml: string; min: string; sec: string } {
   const fallback = { mode: 'ml' as Mode, ml: '250', min: '3', sec: '45' };
@@ -61,7 +69,7 @@ function loadForm(deviceId: string): { mode: Mode; ml: string; min: string; sec:
   }
 }
 
-export const IrrigationPanel: React.FC<IrrigationPanelProps> = ({ deviceId, irrigation, outputOn, online, write, refresh }) => {
+export const IrrigationPanel: React.FC<IrrigationPanelProps> = ({ deviceId, deviceName, irrigation, outputOn, online, write, refresh }) => {
   const { lph, drippers } = irrigation;
   const active = irrigation.total > 0;
 
@@ -343,25 +351,55 @@ export const IrrigationPanel: React.FC<IrrigationPanelProps> = ({ deviceId, irri
       </p>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        {confirming ? (
-          <>
-            <span className="text-[15px]">
-              Vas a regar <b className="font-semibold">{formatDuration(seconds)}</b> ({formatVolume(perPlant)} por planta).
-            </span>
-            <button type="button" onClick={start} disabled={busy !== null} className="btn btn-primary">Sí, regar</button>
-            <button type="button" onClick={() => setConfirming(false)} className="btn btn-secondary">Cancelar</button>
-          </>
-        ) : (
-          <button
-            type="button"
-            onClick={() => (seconds > CONFIRM_OVER_SECONDS ? setConfirming(true) : start())}
-            disabled={!valid || !online || manualOn || busy !== null}
-            className="btn btn-primary min-w-32"
-          >
-            {busy === 'start' ? 'Enviando…' : 'Regar'}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => { setError(null); setConfirming(true); }}
+          disabled={!valid || !online || manualOn || busy !== null}
+          className="btn btn-primary min-w-32"
+        >
+          {busy === 'start' ? 'Enviando…' : 'Regar'}
+        </button>
       </div>
+
+      {/* Siempre se confirma antes de abrir la válvula, con lo que se va a regar */}
+      <ConfirmDialog
+        open={confirming && valid}
+        title="¿Regar ahora?"
+        confirmLabel={`Regar ${formatVolume(perPlant * drippers)}`}
+        onConfirm={start}
+        onCancel={() => setConfirming(false)}
+      >
+        <dl className="divide-y divide-line rounded-xl border border-line">
+          {([
+            ['Placa', `${deviceName} · canal ${irrigation.channel + 1}`],
+            ['Por planta', formatVolume(perPlant)],
+            ['Goteros', `${drippers} de ${flow(lph)} L/h`],
+            ['Total estimado', formatVolume(perPlant * drippers)],
+            ['Duración', `${formatDuration(seconds)} · termina ${endsAt(seconds)}`],
+          ] as const).map(([label, text]) => (
+            <div key={label} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
+              <dt className="shrink-0 text-[14px] text-ink-soft">{label}</dt>
+              <dd className={`text-right tabular-nums ${label === 'Total estimado' ? 'text-[18px] font-bold' : 'font-semibold'}`}>
+                {text}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {seconds > LONG_PULSE_SECONDS && (
+          <p className="mt-3 rounded-lg bg-signal/25 px-3 py-2 text-[14px] font-medium">
+            Es un riego largo: más de 10 minutos con la válvula abierta.
+          </p>
+        )}
+        {drippers === 1 && (
+          <p className="mt-3 rounded-lg bg-mist px-3 py-2 text-[14px] text-ink-soft">
+            El canal tiene cargado <b className="font-semibold text-ink">1 solo gotero</b>. Si hay más, el total real
+            es mayor: cambialo abajo, en «Goteros».
+          </p>
+        )}
+        <p className="mt-3 text-[14px] text-ink-soft">
+          La cantidad es estimada por el caudal de los goteros. Podés cortar el riego cuando quieras.
+        </p>
+      </ConfirmDialog>
 
       {manualOn && (
         <p className="mt-3 text-[14px] leading-relaxed text-ink-soft">

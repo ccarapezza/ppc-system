@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useAuth } from 'react-oidc-context';
+import { useSession } from '@/contexts/SessionContext';
 import { Logo } from '@/components/Logo';
 
 const LANDING_LINKS = [
@@ -11,10 +11,11 @@ const LANDING_LINKS = [
 ];
 
 const Navbar = () => {
-  const auth = useAuth();
+  const { status, user, login, logout } = useSession();
   const pathname = usePathname();
-  const signedIn = auth.isAuthenticated;
-  const userName = auth.user?.profile.given_name ?? auth.user?.profile.email;
+  // Sin red para renovar el token la sesión sigue siendo del usuario
+  const signedIn = status === 'ok' || status === 'recovering';
+  const userName = user?.name;
   const onLanding = pathname === '/';
 
   return (
@@ -29,7 +30,7 @@ const Navbar = () => {
 
         <div className="ml-auto flex items-center gap-1 sm:gap-2">
           {/* Fuera de la landing, mientras se resuelve la sesión no se muestra nada: evita el parpadeo de "Ingresar" */}
-          {auth.isLoading && !onLanding ? null : signedIn ? (
+          {status === 'loading' && !onLanding ? null : signedIn ? (
             <>
               <Link
                 href="/devices"
@@ -43,7 +44,7 @@ const Navbar = () => {
                   {userName}
                 </span>
               )}
-              <button onClick={() => auth.signoutRedirect()} className="btn btn-secondary btn-sm ml-1">
+              <button onClick={() => logout()} className="btn btn-secondary btn-sm ml-1">
                 Salir
               </button>
             </>
@@ -60,13 +61,13 @@ const Navbar = () => {
                   </a>
                 ))}
               <button
-                onClick={() => auth.signinRedirect()}
+                onClick={() => login()}
                 className="btn btn-sm px-3 font-semibold text-ink hover:text-cobalt"
               >
                 Ingresar
               </button>
               <button
-                onClick={() => auth.signinRedirect({ prompt: 'create' })}
+                onClick={() => login({ create: true })}
                 className="btn btn-primary btn-sm"
               >
                 Crear cuenta

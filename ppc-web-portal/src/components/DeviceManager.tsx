@@ -1,13 +1,15 @@
 'use client';
 
 import { useDevices } from '@/contexts/DeviceContext';
-import { useAuth } from 'react-oidc-context';
+import type { LinkResult } from '@/contexts/DeviceContext';
+import { useSession } from '@/contexts/SessionContext';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Device, DeviceInfo, DeviceType } from '@/types/mqtt';
 import { DeviceDetail } from './DeviceDetail';
 import { LinkDialog } from './LinkDialog';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 
 const deviceTypeLabel: Record<DeviceType, string> = {
   base: 'Base',
@@ -120,19 +122,22 @@ interface DeviceCardProps {
   device: Device;
   info?: DeviceInfo;
   isOwnDevice: boolean;
-  onUnlink: (deviceId: string) => Promise<unknown>;
+  onUnlink: (deviceId: string) => Promise<LinkResult>;
+  onUnlinkFailed: (message: string) => void;
   onOpen: (device: Device) => void;
 }
 
-const DeviceCard: React.FC<DeviceCardProps> = ({ device, info, isOwnDevice, onUnlink, onOpen }) => {
+const DeviceCard: React.FC<DeviceCardProps> = ({ device, info, isOwnDevice, onUnlink, onUnlinkFailed, onOpen }) => {
   const [isUnlinking, setIsUnlinking] = useState(false);
+  const [confirmingUnlink, setConfirmingUnlink] = useState(false);
   const canUnlink = device.linked && isOwnDevice;
 
   const handleUnlink = async () => {
-    if (!window.confirm(`¿Desvincular "${device.device_name}" de tu cuenta? Para volver a verla vas a necesitar el código de la placa.`)) return;
+    setConfirmingUnlink(false);
     setIsUnlinking(true);
     try {
-      await onUnlink(device.device_id);
+      const result = await onUnlink(device.device_id);
+      if (!result.ok) onUnlinkFailed(result.error);
     } finally {
       setIsUnlinking(false);
     }
@@ -173,11 +178,25 @@ const DeviceCard: React.FC<DeviceCardProps> = ({ device, info, isOwnDevice, onUn
           </button>
         )}
         {canUnlink && (
-          <button onClick={handleUnlink} disabled={isUnlinking} className="btn btn-danger btn-sm">
+          <button onClick={() => setConfirmingUnlink(true)} disabled={isUnlinking} className="btn btn-danger btn-sm">
             {isUnlinking ? 'Desvinculando…' : 'Desvincular'}
           </button>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmingUnlink}
+        title="¿Desvincular esta placa?"
+        confirmLabel="Desvincular"
+        tone="danger"
+        onConfirm={handleUnlink}
+        onCancel={() => setConfirmingUnlink(false)}
+      >
+        <p>
+          <b className="font-semibold">{device.device_name}</b> deja de estar en tu cuenta. La placa sigue
+          funcionando; para volver a verla acá vas a necesitar su código de vinculación.
+        </p>
+      </ConfirmDialog>
     </article>
   );
 };
@@ -233,35 +252,47 @@ function EmptyState({ onLink }: { onLink: () => void }) {
 }
 
 export const DeviceManager: React.FC = () => {
-  const auth = useAuth();
-  const router = useRouter();
-  const userId = auth.user?.profile.sub;
+  const { status, user } = useSession();
+  const userId = user?.sub;
   const { devices, deviceInfos, isConnected, error, unlinkDevice } = useDevices();
-  // Se guarda el id y no el objeto, para mostrar siempre los datos más nuevos
-  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+  // La placa abierta va en la dirección (?placa=<id>): se puede volver a ella
+  // después de ingresar de nuevo, y el botón «atrás» del celular la cierra.
+  // Se guarda el id y no el objeto, para mostrar siempre los datos más nuevos.
+  const selectedDeviceId = useSearchParams().get('placa');
   const selectedDevice = devices.find((d) => d.device_id === selectedDeviceId) ?? null;
   const [showLinkDialog, setShowLinkDialog] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  // Sin sesión, la página de entrada es la landing
-  useEffect(() => {
-    if (!auth.isLoading && !auth.isAuthenticated) router.replace('/');
-  }, [auth.isLoading, auth.isAuthenticated, router]);
+  const [notice, setNotice] = useState<{ text: string; failed?: boolean } | null>(null);
 
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), 6000);
+    const timer = setTimeout(() => setNotice(null), notice.failed ? 9000 : 6000);
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const closeLinkDialog = useCallback(() => setShowLinkDialog(false), []);
-  const closeDetail = useCallback(() => setSelectedDeviceId(null), []);
-  const handleLinked = useCallback((name?: string) => {
-    setShowLinkDialog(false);
-    setNotice(`Placa "${name ?? 'nueva'}" vinculada a tu cuenta.`);
+  // El detalle se abrió desde esta lista (y no entrando directo con el enlace)
+  const openedHere = useRef(false);
+  useEffect(() => {
+    if (!selectedDeviceId) openedHere.current = false;
+  }, [selectedDeviceId]);
+  const openDetail = useCallback((device: Device) => {
+    openedHere.current = true;
+    window.history.pushState(null, '', `/devices?placa=${encodeURIComponent(device.device_id)}`);
+  }, []);
+  const closeDetail = useCallback(() => {
+    if (openedHere.current) window.history.back();
+    else window.history.replaceState(null, '', '/devices');
   }, []);
 
-  if (auth.isLoading || !auth.isAuthenticated) {
+  const closeLinkDialog = useCallback(() => setShowLinkDialog(false), []);
+  const handleLinked = useCallback((name?: string) => {
+    setShowLinkDialog(false);
+    setNotice({ text: `Placa "${name ?? 'nueva'}" vinculada a tu cuenta.` });
+  }, []);
+  const handleUnlinkFailed = useCallback((message: string) => setNotice({ text: message, failed: true }), []);
+
+  // Sin sesión no se muestra nada propio: SessionGate lleva al ingreso. Con la
+  // sesión vencida la pantalla queda debajo del aviso, para volver a ella.
+  if (status === 'loading' || status === 'anonymous') {
     return (
       <div className="mx-auto max-w-[1240px] px-4 py-10 sm:px-6 lg:px-8" aria-busy="true">
         <p className="sr-only">Cargando sesión…</p>
@@ -275,6 +306,7 @@ export const DeviceManager: React.FC = () => {
     );
   }
 
+  const offline = status === 'recovering' || !!error;
   const loaded = isConnected || !!error;
   const online = devices.filter((d) => d.is_online).length;
 
@@ -287,7 +319,7 @@ export const DeviceManager: React.FC = () => {
             <span className="inline-flex items-center gap-2">
               <OnlineDot online={isConnected} />
               <span className="font-medium text-ink">
-                {isConnected ? 'Conectado a la nube' : error ? 'Sin conexión con la nube' : 'Conectando…'}
+                {isConnected ? 'Conectado a la nube' : offline ? 'Sin conexión con la nube' : 'Conectando…'}
               </span>
             </span>
             {isConnected && devices.length > 0 && (
@@ -328,7 +360,8 @@ export const DeviceManager: React.FC = () => {
                 info={deviceInfos.get(device.device_id)}
                 isOwnDevice={device.user_id === userId}
                 onUnlink={unlinkDevice}
-                onOpen={(d) => setSelectedDeviceId(d.device_id)}
+                onUnlinkFailed={handleUnlinkFailed}
+                onOpen={openDetail}
               />
             ))}
           </div>
@@ -341,13 +374,16 @@ export const DeviceManager: React.FC = () => {
 
       {notice && (
         <div
-          role="status"
+          role={notice.failed ? 'alert' : 'status'}
           className="toast fixed inset-x-0 bottom-6 z-50 mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-3 rounded-xl bg-ink px-4 py-3 text-[15px] text-white shadow-lg"
         >
-          <span className="flex size-5 items-center justify-center rounded-full bg-online text-[11px]" aria-hidden>
-            ✓
+          <span
+            className={`flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] ${notice.failed ? 'bg-danger' : 'bg-online'}`}
+            aria-hidden
+          >
+            {notice.failed ? '!' : '✓'}
           </span>
-          {notice}
+          {notice.text}
         </div>
       )}
     </div>

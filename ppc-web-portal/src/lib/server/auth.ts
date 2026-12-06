@@ -15,7 +15,8 @@ export async function requireUser(request: Request): Promise<string> {
 
   let payload;
   try {
-    ({ payload } = await jwtVerify(token, jwks, { issuer: config.oidcAuthority }));
+    // Unos segundos de margen: el reloj de este servidor y el de Keycloak no son el mismo
+    ({ payload } = await jwtVerify(token, jwks, { issuer: config.oidcAuthority, clockTolerance: 10 }));
   } catch {
     throw new AuthError('Token inválido o vencido');
   }

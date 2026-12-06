@@ -9,7 +9,7 @@ No tiene base de datos ni backend propio: todo vive en OpenRemote
 
 | Qué | Cómo |
 |---|---|
-| Login | Keycloak de OpenRemote, realm `ppc`, cliente público `ppc-portal` (OIDC con PKCE, `oidc-client-ts` + `react-oidc-context`) |
+| Login | Keycloak de OpenRemote, realm `ppc`, cliente público `ppc-portal` (OIDC con PKCE, `oidc-client-ts`) |
 | Placas y control | API de OpenRemote con el token del propio usuario (`src/lib/openremote.ts`, `src/contexts/DeviceContext.tsx`). OpenRemote sólo le devuelve a un cliente las placas vinculadas a él |
 | Vincular / desvincular | `POST`/`DELETE /api/devices/link` (servidor del portal). Verifica el token del usuario y opera en OpenRemote con el usuario de servicio `ppc-linker`, que no puede controlar placas. Máximo 5 intentos fallidos cada 10 minutos |
 
@@ -32,3 +32,24 @@ En el VPS se usan `pnpm dev` / `pnpm start`, porque el certificado es público.
 
 El origen del portal tiene que estar en `OR_WEBSERVER_ALLOWED_ORIGINS` y en
 `PORTAL_URLS` (`infra/openremote/.env`).
+
+## Sesión
+
+La lleva `src/contexts/SessionContext.tsx` sobre `oidc-client-ts`. Quien habla
+con la nube pide el token con `getToken()`: si le queda poca vida se renueva
+antes de entregarlo. Si la renovación falla por la red se reintenta sola; sólo
+cuando Keycloak dice que la sesión terminó, `src/components/SessionGate.tsx`
+lleva al ingreso y vuelve a la misma pantalla (`/devices?placa=<id>`). Las
+reglas puras están en `src/lib/session-core.ts`.
+
+## Pruebas
+
+```bash
+npm test                                              # reglas puras (node --test)
+PLAYWRIGHT=/ruta/a/node_modules/playwright node e2e/correr.mjs   # en el navegador
+```
+
+Las de navegador (`e2e/`) levantan el portal contra un Keycloak y una nube
+simulados (`e2e/lib/mundo.mjs`): no tocan ningún servidor. Playwright no es
+dependencia del portal; se le pasa la ruta de cualquier instalación. Se puede
+correr una sola: `node e2e/correr.mjs sesion`.
