@@ -1,0 +1,11 @@
+{
+  "name": "ppc-irrigation",
+  "version": "1.0.0",
+  "dependencies": {
+    "ppc-base": "*"
+  },
+  "platforms": [
+    "espressif8266",
+    "espressif32"
+  ]
+}
