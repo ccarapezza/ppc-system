@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ComponentChildren } from 'preact';
-import { AlarmInfo, DigitalOutputState, HttpError, PpcApi, TempReadings, ThmReadings } from '../../api/PpcApi';
+import { AlarmInfo, DigitalOutputState, HttpError, IrrigationState, PpcApi, TempReadings, ThmReadings } from '../../api/PpcApi';
 import { ConnectionState, ConnectionStatus } from '../../constants';
 import Card from '../../components/Card';
+import IrrigationCard from '../../components/IrrigationCard';
 import { FontAwesomeIcon } from '../../components/FontAwesomeIcon';
 import { describeDays } from '../../lib/days';
 
@@ -10,6 +11,7 @@ import { describeDays } from '../../lib/days';
 // Cada módulo aparece sólo si la placa lo tiene (si no, su lectura da 404).
 
 const POLL_INTERVAL = 5000;         // salidas y sensores
+const WATERING_INTERVAL = 2000;     // con un riego en curso, más seguido
 const SLOW_INTERVAL = 60000;        // Wi-Fi, hora y horarios
 
 const ABSENT = 'absent' as const;
@@ -113,6 +115,7 @@ export default function Home() {
   const [outputs, setOutputs] = useState<Maybe<DigitalOutputState[]>>(undefined);
   const [thm, setThm] = useState<Maybe<ThmReadings>>(undefined);
   const [probe, setProbe] = useState<Maybe<TempReadings>>(undefined);
+  const [irrigation, setIrrigation] = useState<Maybe<IrrigationState>>(undefined);
   const [alarms, setAlarms] = useState<AlarmInfo[]>([]);
   const [wifi, setWifi] = useState<ConnectionStatus | null>(null);
   const [clockMs, setClockMs] = useState<number | null>(null);
@@ -123,7 +126,9 @@ export default function Home() {
   // Órdenes en curso: mientras tanto, la lectura periódica no pisa las salidas
   const pendingRef = useRef(0);
   // Módulos que la placa no tiene: no se vuelven a pedir
-  const absentRef = useRef({ outputs: false, thm: false, probe: false });
+  const absentRef = useRef({ outputs: false, thm: false, probe: false, irrigation: false });
+  // Hay un riego en curso: la lectura periódica va más seguido
+  const wateringRef = useRef(false);
 
   // De a un pedido por vez: la placa atiende pocas conexiones juntas
   const poll = async () => {
@@ -133,6 +138,12 @@ export default function Home() {
         const out = await readModule(PpcApi.getOutputs);
         absent.outputs = out === ABSENT;
         if (pendingRef.current === 0) setOutputs(out);
+      }
+      if (!absent.irrigation) {
+        const r = await readModule(PpcApi.getIrrigation);
+        absent.irrigation = r === ABSENT;
+        wateringRef.current = r !== ABSENT && r.active;
+        setIrrigation(r);
       }
       if (!absent.thm) {
         const t = await readModule(PpcApi.getThmReadings);
@@ -184,7 +195,7 @@ export default function Home() {
         lastSlow = Date.now();
         await syncSlow();
       }
-      if (!stopped) timer = setTimeout(loop, POLL_INTERVAL);
+      if (!stopped) timer = setTimeout(loop, wateringRef.current ? WATERING_INTERVAL : POLL_INTERVAL);
     };
     loop();
     return () => {
@@ -228,6 +239,7 @@ export default function Home() {
   };
 
   const loading = outputs === undefined && thm === undefined && probe === undefined;
+  const irrigationActive = irrigation !== undefined && irrigation !== ABSENT && irrigation.active;
   const onCount = Array.isArray(outputs) ? outputs.filter((o) => o.state).length : 0;
   const stage = thm && thm !== ABSENT ? STAGES[thm.stage] : undefined;
   const sortedAlarms = [...alarms].sort((a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute));
@@ -279,6 +291,21 @@ export default function Home() {
           <FontAwesomeIcon icon="circle-notch" className="animate-spin text-2xl text-blue-500" />
           Leyendo la placa…
         </div>
+      )}
+
+      {irrigation && irrigation !== ABSENT && (
+        <IrrigationCard
+          state={irrigation}
+          outputOn={Array.isArray(outputs) && outputs.find((o) => o.id === irrigation.channel)?.state === true}
+          onState={(next) => {
+            wateringRef.current = next.active;
+            setIrrigation(next);
+            // El pulso prende y apaga la salida del canal: que se vea enseguida
+            setOutputs((list) => (Array.isArray(list)
+              ? list.map((o) => (o.id === next.channel ? { ...o, state: next.active || (o.state && !irrigationActive) } : o))
+              : list));
+          }}
+        />
       )}
 
       {Array.isArray(outputs) && outputs.length > 0 && (

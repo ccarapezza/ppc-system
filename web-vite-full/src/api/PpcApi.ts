@@ -17,6 +17,10 @@ const API_ENDPOINTS = {
     SET_ALARM_DAYS: '/alarm-days',
     THM_READINGS: '/thm/readings',
     TEMP_READINGS: '/temp/readings',
+    IRRIGATION: '/irrigation',
+    IRRIGATION_START: '/irrigation/start',
+    IRRIGATION_STOP: '/irrigation/stop',
+    IRRIGATION_CONFIG: '/irrigation/config',
 };
 
 // Error de la placa con su código: un 404 en una lectura quiere decir que la
@@ -62,6 +66,38 @@ export interface ThmReadings {
 export interface TempReadings {
     temperature: number;
     sensorOk: boolean;
+}
+
+// Riego por pulsos del canal 1 (docs/riego/spec-1.4.md)
+export interface IrrigationState {
+    channel: number;         // 0 = canal 1
+    active: boolean;
+    total: number;           // s del pulso en curso (0 sin pulso)
+    remaining: number;
+    elapsed: number;
+    lph: number;             // caudal de cada gotero, L/h
+    drippers: number;
+    maxSeconds: number;
+    last: {
+        planned: number;
+        elapsed: number;
+        result: 'none' | 'ok' | 'stopped' | 'interrupted' | 'guard' | 'restart';
+        at?: number;         // inicio, época Unix
+    };
+}
+
+export interface IrrigationReply {
+    success: boolean;
+    message?: string;
+    irrigation: IrrigationState;
+}
+
+async function postForm<T>(path: string, fields: Record<string, string | number>): Promise<T> {
+    const formData = new FormData();
+    for (const [name, value] of Object.entries(fields)) formData.append(name, String(value));
+    const response = await fetch(new URL(path, API_HOST), { method: 'POST', body: formData });
+    if (!response.ok) throw new HttpError(response.status, response.statusText);
+    return response.json();
 }
 
 export class PpcApi {
@@ -215,6 +251,27 @@ export class PpcApi {
 
     static async getTempReadings(): Promise<TempReadings> {
         return getJson<TempReadings>(API_ENDPOINTS.TEMP_READINGS);
+    }
+
+    // Riego: un 404 quiere decir que la placa no riega por pulsos
+    static async getIrrigation(): Promise<IrrigationState> {
+        return getJson<IrrigationState>(API_ENDPOINTS.IRRIGATION);
+    }
+
+    // Arranca un pulso, por tiempo o por cantidad (mL por gotero)
+    static async startIrrigation(amount: { seconds: number } | { ml: number }): Promise<IrrigationReply> {
+        return postForm<IrrigationReply>(API_ENDPOINTS.IRRIGATION_START, amount);
+    }
+
+    static async stopIrrigation(): Promise<IrrigationReply> {
+        return postForm<IrrigationReply>(API_ENDPOINTS.IRRIGATION_STOP, {});
+    }
+
+    static async setIrrigationConfig(config: { lph?: number; drippers?: number }): Promise<IrrigationReply> {
+        const fields: Record<string, number> = {};
+        if (config.lph !== undefined) fields.lph = config.lph;
+        if (config.drippers !== undefined) fields.drippers = config.drippers;
+        return postForm<IrrigationReply>(API_ENDPOINTS.IRRIGATION_CONFIG, fields);
     }
 
     // Todas las salidas que maneja la placa, con su estado
