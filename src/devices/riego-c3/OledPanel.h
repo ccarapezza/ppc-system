@@ -9,17 +9,29 @@
 #include "DigitalOutput.h"
 #include "Log.h"
 #include "MqttClient.h"
+#include "Platform.h"
 #include "core/TempService.h"
 #include "core/ThmService.h"
 #include "ota/FirmwareInfo.h"
 
-// Pantalla OLED de 0,96" (SSD1306, 128x64) en el I²C de la placa (J7, a 3,3 V).
+// Alto de la pantalla en puntos: 64 (la de 0,96") o 32 (la de 0,91", más
+// finita). El chip no lo informa: con el valor equivocado se ve aplastada.
+#ifndef PPC_OLED_HEIGHT
+#define PPC_OLED_HEIGHT 64
+#endif
+
+// Pantalla OLED SSD1306 de 128x64 o 128x32 en el I²C de la placa (J7, a 3,3 V).
 // Es opcional: si no contesta en 0x3C ni en 0x3D no se usa, y se la vuelve a
 // buscar cada tanto por si se enchufa después.
 //
-// Como no entra todo junto, rota entre cinco pantallas, sin animación:
-// ambiente (DHT22), VPD, sonda (DS18B20), salidas y red. Arriba siempre van la
-// hora y el nombre de la pantalla. Si cambia una salida, salta a "Salidas".
+// Como no entra todo junto, rota entre seis pantallas, sin animación:
+// ambiente (DHT22), VPD, sonda (DS18B20), salidas, red y placa. Arriba siempre
+// van la hora y el nombre de la pantalla. Si cambia una salida, salta a
+// "Salidas". En la de 32 puntos entra un renglón grande por pantalla: las
+// salidas van como cuatro recuadros numerados y la etapa del VPD pasa al título.
+//
+// "Red" y "Placa" son para diagnosticar sin la PC: la señal del Wi-Fi, si llegó
+// a la nube, por qué arrancó la placa y cuántas veces desde que se enchufó.
 class OledPanel {
 public:
     // labels: nombre corto de cada salida (hasta 4 se ven), en el orden del timer
@@ -58,7 +70,8 @@ public:
             case VPD:     vpd(thm); break;
             case PROBE:   probeTemp(probe); break;
             case OUTPUTS: outputsPage(states, count); break;
-            default:      network(); break;
+            case NETWORK: network(); break;
+            default:      board(); break;
         }
         _display.display();
         // Si se desenchufó, se la vuelve a buscar (y a configurar) al reconectarla
@@ -67,12 +80,14 @@ public:
     }
 
 private:
-    enum Page : uint8_t { AMBIENT, VPD, PROBE, OUTPUTS, NETWORK, PAGES };
+    enum Page : uint8_t { AMBIENT, VPD, PROBE, OUTPUTS, NETWORK, BOARD, PAGES };
     static const uint32_t SEARCH_MS = 10000;
     static const uint32_t DRAW_MS = 1000;
     static const uint32_t PAGE_MS = 4000;
     static const uint8_t UNKNOWN = 0xFF;
     static const char DEGREE = (char)248;  // "°" en la tabla de la pantalla
+    static const char ENYE = (char)164;    // "ñ"
+    static const bool SMALL = PPC_OLED_HEIGHT < 64;
 
     void find() {
         _lastSearch = millis();
@@ -104,16 +119,17 @@ private:
     }
 
     void header() {
-        static const char* const TITLES[PAGES] = {"Ambiente", "VPD", "Sonda", "Salidas", "Red"};
+        static const char* const TITLES[PAGES] = {"Ambiente", "VPD", "Sonda", "Salidas", "Red", "Placa"};
         RtcDateTime t = Clock::getInstance().getCurrentDateTime();
         _display.setTextSize(1);
         _display.setCursor(0, 0);
         _display.printf("%02u:%02u", t.Hour(), t.Minute());
         right(TITLES[_page], 128, 0, 1);
+        if (SMALL) return;  // sin lugar para la raya ni los puntos
         _display.drawFastHLine(0, 10, 128, SSD1306_WHITE);
         // Puntos: en qué pantalla de la vuelta está
         for (int i = 0; i < PAGES; i++) {
-            int x = 52 + i * 6;
+            int x = 46 + i * 6;
             if (i == _page) _display.fillRect(x, 2, 4, 4, SSD1306_WHITE);
             else _display.drawPixel(x + 1, 4, SSD1306_WHITE);
         }
@@ -131,8 +147,9 @@ private:
 
     void missing(const char* what) {
         _display.setTextSize(2);
-        _display.setCursor(0, 20);
+        _display.setCursor(0, SMALL ? 14 : 20);
         _display.print("Sin dato");
+        if (SMALL) return;
         _display.setTextSize(1);
         _display.setCursor(0, 46);
         _display.print(what);
@@ -142,6 +159,12 @@ private:
         if (!thm.sensorOk()) return missing("Revisar el DHT22");
         char number[12];
         char unit[3] = {DEGREE, 'C', 0};
+        if (SMALL) {
+            _display.setTextSize(2);
+            _display.setCursor(0, 14);
+            _display.printf("%.1f%s %.0f%%", thm.temperature(), unit, thm.humidity());
+            return;
+        }
         snprintf(number, sizeof(number), "%.1f", thm.temperature());
         big(number, unit, 15);
         _display.setTextSize(2);
@@ -154,6 +177,16 @@ private:
         static const char* const STAGES[] = {"Muy bajo", "Esquejes y vege", "Vege avanzado",
                                              "Flora inicial", "Flora media / final", "Muy alto"};
         char number[12];
+        if (SMALL) {
+            static const char* const SHORT[] = {"muy bajo", "esquejes", "vege", "flora ini.", "flora", "muy alto"};
+            char title[20];  // la etapa va al lado del título
+            snprintf(title, sizeof(title), "VPD %s", SHORT[(int)thm.vpdStage()]);
+            right(title, 128, 0, 1);
+            _display.setTextSize(2);
+            _display.setCursor(0, 14);
+            _display.printf("%.2f kPa", thm.vpd());
+            return;
+        }
         snprintf(number, sizeof(number), "%.2f", thm.vpd());
         big(number, "kPa", 15);
         _display.setTextSize(1);
@@ -165,6 +198,12 @@ private:
         if (!probe.sensorOk()) return missing("Revisar la sonda DS18B20");
         char number[12];
         char unit[3] = {DEGREE, 'C', 0};
+        if (SMALL) {
+            _display.setTextSize(2);
+            _display.setCursor(0, 14);
+            _display.printf("%.1f%s", probe.temperature(), unit);
+            return;
+        }
         snprintf(number, sizeof(number), "%.1f", probe.temperature());
         big(number, unit, 15);
         _display.setTextSize(1);
@@ -173,6 +212,21 @@ private:
     }
 
     void outputsPage(uint8_t states, int count) {
+        if (SMALL) {
+            // Cuatro recuadros con el número: lleno = encendida
+            _display.setTextSize(2);
+            for (int i = 0; i < count && i < 4; i++) {
+                int x = i * 32 + 1;
+                bool on = states & (1 << i);
+                if (on) _display.fillRoundRect(x, 11, 30, 21, 3, SSD1306_WHITE);
+                else _display.drawRoundRect(x, 11, 30, 21, 3, SSD1306_WHITE);
+                _display.setTextColor(on ? SSD1306_BLACK : SSD1306_WHITE);
+                _display.setCursor(x + 10, 14);
+                _display.print(i + 1);
+            }
+            _display.setTextColor(SSD1306_WHITE);
+            return;
+        }
         _display.setTextSize(1);
         for (int i = 0; i < count && i < 4; i++) {
             int y = 14 + i * 13;
@@ -189,22 +243,79 @@ private:
         }
     }
 
-    void network() {
+    // Renglones de texto chico debajo del encabezado: 4 en la pantalla de 64
+    // puntos y 3, pegados, en la de 32
+    void row(int n) {
         _display.setTextSize(1);
-        bool wifi = WiFi.status() == WL_CONNECTED;
-        _display.setCursor(0, 14);
-        if (wifi) _display.printf("Wi-Fi %s", WiFi.SSID().c_str());
-        else _display.print("Wi-Fi sin conectar");
-        _display.setCursor(0, 26);
-        if (wifi) _display.print(WiFi.localIP().toString());
-        else if (WiFi.getMode() & WIFI_AP) _display.printf("Red %s", WiFi.softAPSSID().c_str());
-        _display.setCursor(0, 38);
-        _display.printf("Nube %s", _mqtt->isConnected() ? "conectada" : "sin conectar");
-        _display.setCursor(0, 50);
-        _display.printf("Firmware %s", ota::runningFirmware().version);
+        _display.setCursor(0, SMALL ? 9 + n * 8 : 14 + n * 12);
     }
 
-    Adafruit_SSD1306 _display{128, 64, &Wire, -1};
+    static const char* signalWord(int rssi) {
+        if (rssi >= -67) return "buena";
+        if (rssi >= -78) return "regular";
+        if (rssi >= -86) return "baja";
+        return "mala";
+    }
+
+    void network() {
+        bool wifi = WiFi.status() == WL_CONNECTED;
+        int n = 0;
+        if (!SMALL) {
+            row(n++);
+            if (wifi) _display.printf("Wi-Fi %s", WiFi.SSID().c_str());
+            else _display.print("Wi-Fi sin conectar");
+        }
+        row(n++);
+        if (wifi) _display.print(WiFi.localIP().toString());
+        else if (WiFi.getMode() & WIFI_AP) _display.printf(SMALL ? "%s" : "Red %s", WiFi.softAPSSID().c_str());
+        else _display.print("Wi-Fi sin conectar");
+        row(n++);
+        if (wifi) {
+            int rssi = WiFi.RSSI();
+            _display.printf("Se%cal %d dBm (%s)", ENYE, rssi, signalWord(rssi));
+        } else {
+            _display.printf("Se%cal: sin Wi-Fi", ENYE);
+        }
+        row(n++);
+        _display.printf("Nube %s", _mqtt->isConnected() ? "conectada" : "sin conectar");
+    }
+
+    // Tiempo encendida, corto: tiene que entrar en un renglón de 21 letras
+    static void since(char* out, size_t size, uint32_t seconds) {
+        if (seconds < 60) snprintf(out, size, "%us", (unsigned)seconds);
+        else if (seconds < 3600) snprintf(out, size, "%um", (unsigned)(seconds / 60));
+        else if (seconds < 86400) snprintf(out, size, "%uh", (unsigned)(seconds / 3600));
+        else snprintf(out, size, "%ud", (unsigned)(seconds / 86400));
+    }
+
+    // Si la placa se reinicia sola, acá se ve: el número de arranque sube, el
+    // tiempo encendida vuelve a cero y el motivo dice si es la fuente ("caida
+    // de tension") o el programa ("error", "cuelgue").
+    void board() {
+        char up[8];
+        since(up, sizeof(up), millis() / 1000);
+        int n = 0;
+        if (SMALL) {
+            // La versión va en el título, que el renglón hace falta
+            _display.fillRect(90, 0, 38, 8, SSD1306_BLACK);
+            char title[20];
+            snprintf(title, sizeof(title), "Placa %s", ota::runningFirmware().version);
+            right(title, 128, 0, 1);
+        } else {
+            row(n++);
+            _display.printf("Firmware %s", ota::runningFirmware().version);
+        }
+        row(n++);
+        _display.printf("Arranque %u hace %s", (unsigned)ppcBootCount(), up);
+        row(n++);
+        _display.printf("por %s", ppcResetReason());
+        row(n++);
+        // Viene de reinicios que nadie pidió: arrancó sin red propia y esperando
+        if (ppcUnexpectedStreak()) _display.printf("Cuidando consumo (%u)", (unsigned)ppcUnexpectedStreak());
+        else _display.printf("Caidas de Wi-Fi: %u", (unsigned)ppcWifiDrops);
+    }
+
+    Adafruit_SSD1306 _display{128, PPC_OLED_HEIGHT, &Wire, -1};
     Log* _log = nullptr;
     MqttClient* _mqtt = nullptr;
     const char* const* _labels = nullptr;
