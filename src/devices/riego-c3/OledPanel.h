@@ -7,6 +7,7 @@
 #include <Wire.h>
 #include "Clock.h"
 #include "DigitalOutput.h"
+#include "IrrigationModule.h"
 #include "Log.h"
 #include "MqttClient.h"
 #include "Platform.h"
@@ -32,6 +33,9 @@
 //
 // "Red" y "Placa" son para diagnosticar sin la PC: la señal del Wi-Fi, si llegó
 // a la nube, por qué arrancó la placa y cuántas veces desde que se enchufó.
+//
+// Mientras hay un riego en curso deja el carrusel y muestra el riego: cuánto
+// falta y cuánto lleva regado por planta.
 class OledPanel {
 public:
     // labels: nombre corto de cada salida (hasta 4 se ven), en el orden del timer
@@ -42,11 +46,27 @@ public:
         find();
     }
 
-    void loop(const ThmService& thm, const TempService& probe, DigitalOutput** outputs, int count) {
+    void loop(const ThmService& thm, const TempService& probe, DigitalOutput** outputs, int count,
+              IrrigationModule* irrigation = nullptr) {
         uint32_t now = millis();
         if (!_present) {
             if (now - _lastSearch >= SEARCH_MS) find();
             return;
+        }
+        if (irrigation && irrigation->active()) {
+            if (now - _lastDraw < DRAW_MS && _watering) return;
+            _watering = true;
+            _lastDraw = now;
+            _display.clearDisplay();
+            watering(irrigation->status());
+            show();
+            return;
+        }
+        if (_watering) {  // terminó: de vuelta al carrusel, desde las salidas
+            _watering = false;
+            _page = OUTPUTS;
+            _pageSince = now;
+            _lastStates = UNKNOWN;
         }
         uint8_t states = 0;
         for (int i = 0; i < count && i < 8; i++) states |= outputs[i]->getState() << i;
@@ -73,13 +93,53 @@ public:
             case NETWORK: network(); break;
             default:      board(); break;
         }
+        show();
+    }
+
+private:
+    void show() {
         _display.display();
         // Si se desenchufó, se la vuelve a buscar (y a configurar) al reconectarla
         Wire.beginTransmission(_address);
         if (Wire.endTransmission() != 0) _present = false;
     }
 
-private:
+    // Riego en curso: lo que falta, en grande, y lo regado sobre lo pedido
+    void watering(const IrrigationStatus& s) {
+        RtcDateTime t = Clock::getInstance().getCurrentDateTime();
+        _display.setTextSize(1);
+        _display.setCursor(0, 0);
+        _display.printf("%02u:%02u", t.Hour(), t.Minute());
+        char title[20];
+        snprintf(title, sizeof(title), "Regando canal %d", s.channel + 1);
+        right(title, 128, 0, 1);
+        char left[8];
+        snprintf(left, sizeof(left), "%02u:%02u", (unsigned)(s.remaining / 60), (unsigned)(s.remaining % 60));
+        unsigned done = (unsigned)(irrigation::Dosing::mlForSeconds(s.elapsed, s.config.lph) + 0.5f);
+        unsigned goal = (unsigned)(irrigation::Dosing::mlForSeconds(s.total, s.config.lph) + 0.5f);
+        if (SMALL) {
+            _display.setTextSize(2);
+            _display.setCursor(0, 14);
+            _display.print(left);
+            _display.setTextSize(1);
+            _display.setCursor(68, 12);
+            _display.printf("%u mL", done);
+            _display.setCursor(68, 22);
+            _display.printf("de %u", goal);
+            return;
+        }
+        _display.drawFastHLine(0, 10, 128, SSD1306_WHITE);
+        _display.setTextSize(3);
+        _display.setCursor(0, 15);
+        _display.print(left);
+        _display.setTextSize(1);
+        _display.setCursor(0, 42);
+        _display.printf("%u de %u mL por planta", done, goal);
+        // Barra de avance
+        _display.drawRect(0, 54, 128, 9, SSD1306_WHITE);
+        if (s.total) _display.fillRect(2, 56, (int)(124UL * s.elapsed / s.total), 5, SSD1306_WHITE);
+    }
+
     enum Page : uint8_t { AMBIENT, VPD, PROBE, OUTPUTS, NETWORK, BOARD, PAGES };
     static const uint32_t SEARCH_MS = 10000;
     static const uint32_t DRAW_MS = 1000;
@@ -324,6 +384,7 @@ private:
     uint8_t _address = 0x3C;
     uint8_t _page = AMBIENT;
     uint8_t _lastStates = UNKNOWN;
+    bool _watering = false;
     uint32_t _pageSince = 0;
     uint32_t _lastSearch = 0;
     uint32_t _lastDraw = 0;

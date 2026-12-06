@@ -6,6 +6,7 @@
 #include "ThmModule.h"
 #include "TempModule.h"
 #include "OutputStorage.h"
+#include "IrrigationModule.h"
 #include "OledPanel.h"
 
 // Riego con timer + ventilación sobre un ESP32-C3 SuperMini, en la placa
@@ -13,6 +14,9 @@
 // (2 electroválvulas, bomba y ventilación) y 4 de reserva (ver RELAY_BITS),
 // Tiny RTC (J9), DHT22 (J4), sonda DS18B20 (J5) y pantalla OLED (J7, opcional).
 // El caudalímetro (J6, GPIO5) todavía no tiene código.
+//
+// El canal 1 (electroválvula 1) es además un canal de riego por pulsos: ver
+// docs/riego/spec-1.4.md.
 //
 // Cableado de relés en orden: P0 -> IN1 ... P7 -> IN8. La dirección del PCF8574
 // se busca sola entre 0x20 y 0x27; el log dice cuál encontró.
@@ -50,7 +54,11 @@ Pcf8574Bus expander(PCF8574_AUTO);         // 0x20-0x27, según los jumpers A0-A
 DigitalOutput* outputs[RELAY_COUNT];
 ThmModule* thm;
 TempModule* probe;
+IrrigationModule* riego;
 OledPanel oled;
+
+// Canal de riego: el de la electroválvula 1
+static const int IRRIGATION_CHANNEL = 0;
 
 void setup() {
     Serial.begin(115200);
@@ -96,6 +104,13 @@ void setup() {
                            "probeTemperature", "probeOk");
     app.addModule(probe);
 
+    // Después del temporizador: al arrancar, primero se restauran las salidas
+    riego = new IrrigationModule(*outputs[IRRIGATION_CHANNEL], IRRIGATION_CHANNEL, app.mqtt(),
+                                      app.logger(), app.deviceId().c_str());
+    app.addModule(riego);
+    // Una actualización reinicia la placa: que espere a que termine el riego
+    app.setBusyCheck([] { return riego->active(); });
+
     app.start();
 
     oled.begin(app.logger(), app.mqtt(), RELAY_LABELS);  // después de expander.begin(): usa el mismo I²C
@@ -103,5 +118,5 @@ void setup() {
 
 void loop() {
     app.loop();
-    oled.loop(thm->service(), probe->service(), outputs, RELAY_COUNT);
+    oled.loop(thm->service(), probe->service(), outputs, RELAY_COUNT, riego);
 }
