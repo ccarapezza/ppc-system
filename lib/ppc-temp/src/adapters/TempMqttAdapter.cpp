@@ -1,5 +1,6 @@
 #include "TempMqttAdapter.h"
 #include "core/TempService.h"
+#include "core/TempReport.h"
 #include "MqttClient.h"
 #include "Clock.h"
 #include "Log.h"
@@ -24,8 +25,8 @@ void TempMqttAdapter::handleMessage(const String& topic, const String& message) 
 void TempMqttAdapter::publishDeviceInfo() {
     DynamicJsonDocument doc(256);
 
-    doc[_tempKey] = _svc.temperature();
-    doc[_okKey]   = _svc.sensorOk();
+    // Con la sonda en falla no va la temperatura: ver core/TempReport.h
+    temp::fillReport(doc.to<JsonObject>(), _tempKey, _okKey, _svc.sensorOk(), _svc.temperature());
 
     Clock& clock = Clock::getInstance();
     doc["time"]["time"] = clock.getCurrentDate();

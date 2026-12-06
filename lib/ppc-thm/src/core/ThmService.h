@@ -19,7 +19,7 @@ public:
     // the readings are valid before the first interval elapses)
     void readNow();
 
-    // Current readings
+    // Last good readings: only current while sensorOk()
     float    temperature() const { return _temperature; }
     float    humidity()    const { return _humidity; }
     float    vpd()         const { return _vpdResult.vpd; }

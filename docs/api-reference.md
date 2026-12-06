@@ -443,6 +443,8 @@ Device ID: WiFi MAC address with colons removed (e.g. `AABBCCDDEEFF`)
 |-------|-----|-------------|---------|
 | `devices/{id}/presence` | OUT | Online/offline status (retained, will message) | `{"device_id":"…","device_name":"…","device_type":"timer","status":"online"}` |
 | `devices/{id}/info` | OUT | Full device state | `{"digitalOutputs":[…],"time":{"time":"…"},"alarms":[…]}` |
+| `devices/{id}/info` | OUT | Ambient sensor (DHT22), with the periodic info. While the sensor is failing (firmware 1.5.1+) only `sensorOk` is sent, without readings: the cloud stores every value it receives as a measurement | `{"temperature":24.5,"humidity":61,"vpd":1.2,"stage":"EarlyFlower","sensorOk":true}` · `{"sensorOk":false}` |
+| `devices/{id}/info` | OUT | Temperature probe (DS18B20), same rule. Boards that also have a DHT22 use `probeTemperature` / `probeOk`; boards with only the probe use `temperature` / `sensorOk` | `{"probeTemperature":21.6,"probeOk":true}` · `{"probeOk":false}` |
 | `devices/{id}/request_info` | IN | Request device info publish | _(empty or any)_ |
 | `devices/{id}/control` | IN | Remote relay control | `{"type":"digital_output","output_id":0,"state":true}` |
 | `devices/{id}/control_response` | OUT | Control acknowledgement | `{"success":true,"output_id":0,"state":true}` |

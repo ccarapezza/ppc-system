@@ -22,13 +22,15 @@ void TempModule::setup() {
     _sensor.begin();
     _log.logf_P(LOG_INFO, PSTR("[TEMP] DS18B20 sensor initialized on GPIO%d"), _sensor.getPin());
 
+    // Primera lectura por el servicio: así lo primero que se publica ya es una
+    // medición (si no, la sonda figura en falla hasta que pasa el primer intervalo)
     delay(1000); // DS18B20 needs time after init
-    if (_sensor.read() && _sensor.isValid()) {
-        _log.logf_P(LOG_INFO, PSTR("[TEMP] Initial read OK: %.1f C"), _sensor.getTemperature());
-        _lastSensorOk = true;
+    _service.readNow();
+    _lastSensorOk = _service.sensorOk();
+    if (_lastSensorOk) {
+        _log.logf_P(LOG_INFO, PSTR("[TEMP] Initial read OK: %.1f C"), _service.temperature());
     } else {
         _log.logf_P(LOG_ERR, PSTR("[TEMP] Initial read FAILED - check wiring (DATA->Dx, VCC->3.3V, GND)"));
-        _lastSensorOk = false;
     }
 }
 

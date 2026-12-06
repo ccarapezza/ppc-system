@@ -1,5 +1,6 @@
 #include "ThmMqttAdapter.h"
 #include "core/ThmService.h"
+#include "core/ThmReport.h"
 #include "core/VpdCalculator.h"
 #include "MqttClient.h"
 #include "Clock.h"
@@ -23,11 +24,9 @@ void ThmMqttAdapter::handleMessage(const String& topic, const String& message) {
 void ThmMqttAdapter::publishDeviceInfo() {
     DynamicJsonDocument doc(512);
 
-    doc["temperature"] = _svc.temperature();
-    doc["humidity"]    = _svc.humidity();
-    doc["vpd"]         = _svc.vpd();
-    doc["stage"]       = VpdCalculator::stageName(_svc.vpdStage());
-    doc["sensorOk"]    = _svc.sensorOk();
+    // Con el sensor en falla no van lecturas: ver core/ThmReport.h
+    thm::fillReport(doc.to<JsonObject>(), _svc.sensorOk(), _svc.temperature(), _svc.humidity(),
+                    _svc.vpd(), VpdCalculator::stageName(_svc.vpdStage()));
 
     Clock& clock = Clock::getInstance();
     doc["time"]["time"] = clock.getCurrentDate();
