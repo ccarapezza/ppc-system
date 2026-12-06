@@ -144,8 +144,9 @@ def ensure_agent(orc, mqtt_user, mqtt_pass, host, port):
     return agent["id"]
 
 
-def device_attributes(agent_id, mac, outputs, device_type=None):
+def device_attributes(agent_id, mac, outputs, device_type=None, irrigation=False):
     t_info = f"devices/{mac}/info"
+    t_control = f"devices/{mac}/control"
 
     def link(**kw):
         return {"type": "MQTTAgentLink", "id": agent_id, **kw}
@@ -237,7 +238,55 @@ def device_attributes(agent_id, mac, outputs, device_type=None):
                 writeValue=json.dumps({"type": "digital_output", "output_id": i,
                                        "state": "__VALUE__"}).replace('"__VALUE__"', "%VALUE%"),
             ))
+    if irrigation:
+        attrs.update(irrigation_attributes(link, sensor, t_info, t_control, channel=0))
     return attrs
+
+
+def irrigation_attributes(link, sensor, t_info, t_control, channel):
+    """Riego por pulsos en un canal (docs/riego/spec-1.4.md). La placa publica
+    su estado en info, dentro de "irrigation", y recibe las órdenes en control.
+    El portal reconoce una placa con riego por el atributo irrigation<N>Seconds."""
+    p = f"irrigation{channel}"
+    n = channel + 1
+
+    def command(kind, field):
+        # %VALUE% es el marcador de OpenRemote: queda el número sin comillas
+        return json.dumps({"type": kind, "channel": channel, field: "__VALUE__"}).replace('"__VALUE__"', "%VALUE%")
+
+    def state(path):
+        return dict(subscriptionTopic=t_info, messageMatchPredicate=contains('"irrigation"'),
+                    valueFilters=jsonpath(f"$.irrigation.{path}"))
+
+    def writable(name, type_, label, read=None, **cmd):
+        return attr(name, type_, label=label, accessRestrictedRead=True, accessRestrictedWrite=True,
+                    agentLink=link(publishTopic=t_control, writeValue=command(**cmd), **(read or {})))
+
+    return {
+        # Leer: segundos del pulso en curso (0 = no está regando).
+        # Escribir: arranca un pulso de esos segundos; 0 lo corta.
+        f"{p}Seconds": writable(f"{p}Seconds", "positiveInteger", f"Riego canal {n}: pulso (s)",
+                                read=state("total"), kind="irrigation", field="seconds"),
+        # Sólo escribir: arranca un pulso de esos mL por gotero
+        f"{p}Ml": writable(f"{p}Ml", "positiveNumber", f"Riego canal {n}: regar (mL por gotero)",
+                           kind="irrigation", field="ml"),
+        f"{p}Remaining": sensor(f"{p}Remaining", "positiveInteger", "$.irrigation.remaining", '"irrigation"',
+                                f"Riego canal {n}: faltan (s)", ["second"], history=False),
+        f"{p}Lph": writable(f"{p}Lph", "positiveNumber", f"Riego canal {n}: caudal del gotero (L/h)",
+                            read=state("lph"), kind="irrigation_config", field="lph"),
+        f"{p}Drippers": writable(f"{p}Drippers", "positiveInteger", f"Riego canal {n}: goteros",
+                                 read=state("drippers"), kind="irrigation_config", field="drippers"),
+        # Último pulso: lo pedido, lo que regó de verdad, cómo terminó
+        # (ok, stopped, interrupted, guard, restart) y cuándo empezó (época Unix)
+        f"{p}LastPlanned": sensor(f"{p}LastPlanned", "positiveInteger", "$.irrigation.last.planned",
+                                  '"irrigation"', f"Riego canal {n}: último pulso pedido (s)", ["second"]),
+        f"{p}LastElapsed": sensor(f"{p}LastElapsed", "positiveInteger", "$.irrigation.last.elapsed",
+                                  '"irrigation"', f"Riego canal {n}: último pulso regado (s)", ["second"]),
+        f"{p}LastResult": sensor(f"{p}LastResult", "text", "$.irrigation.last.result", '"irrigation"',
+                                 f"Riego canal {n}: cómo terminó el último pulso"),
+        f"{p}LastAt": sensor(f"{p}LastAt", "positiveInteger", "$.irrigation.last.at", '"irrigation"',
+                             f"Riego canal {n}: inicio del último pulso (época Unix)", history=False),
+    }
 
 
 VPD_HIGH = 1.6   # mismo umbral que VpdStage::DangerHigh en el firmware
@@ -322,6 +371,9 @@ def main():
     ap.add_argument("--vpd-rules", action="store_true",
                     help="crear la regla de la PoC: con VPD alto prende la salida 1 (humidificador). "
                          "Nunca en placas de riego: ahí la salida 1 es una electroválvula")
+    ap.add_argument("--irrigation", action="store_true",
+                    help="la placa riega por pulsos en el canal 1 (firmware 1.4 o posterior): "
+                         "agrega los atributos irrigation0*")
     ap.add_argument("--type", dest="device_type",
                     help="tipo de placa (board, full, timer, thm...). Si no se indica, se toma "
                          "del próximo mensaje de presencia de la placa")
@@ -341,7 +393,7 @@ def main():
                             int(os.environ.get("BROKER_PORT") or be_env.get("BROKER_PORT", "1883")))
 
     name = args.name or f"PPC {mac}"
-    attributes = device_attributes(agent_id, mac, args.outputs, args.device_type)
+    attributes = device_attributes(agent_id, mac, args.outputs, args.device_type, args.irrigation)
     attributes["notes"] = attr("notes", "text", f"Placa PPC, MAC {mac}")
     existing = orc.find_asset(name, "ThingAsset")
     if existing:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Alta de placas en fábrica y manejo de sus credenciales.
 
-  board.py register --port TTY --type board [--name "Carpa 1"] [--outputs 8]
+  board.py register --port TTY --type board [--name "Carpa 1"] [--outputs 8] [--irrigation]
         placa nueva (ya grabada con el firmware): le crea su credencial MQTT,
         la da de alta en hawkBit y en OpenRemote, se la graba por USB y espera
         a verla en línea. Se puede repetir: genera una credencial nueva.
@@ -148,8 +148,11 @@ def cmd_register(args):
     token = ota.enroll_target(mac, name)
     print("2/5 actualizaciones: dada de alta en hawkBit")
 
-    run = subprocess.run([sys.executable, str(REPO / "infra/openremote/poc/provision_device.py"), mac, "--name", name,
-                          "--outputs", str(args.outputs), "--type", args.type], capture_output=True, text=True)
+    provision = [sys.executable, str(REPO / "infra/openremote/poc/provision_device.py"), mac, "--name", name,
+                 "--outputs", str(args.outputs), "--type", args.type]
+    if args.irrigation:
+        provision.append("--irrigation")
+    run = subprocess.run(provision, capture_output=True, text=True)
     if run.returncode:
         die("OpenRemote: " + (run.stdout + run.stderr)[-500:])
     print("3/5 datos y control: dada de alta en OpenRemote")
@@ -208,6 +211,7 @@ def main():
     p.add_argument("--type", required=True, choices=["base", "timer", "thm", "temp", "board", "full"])
     p.add_argument("--name")
     p.add_argument("--outputs", type=int, default=2)
+    p.add_argument("--irrigation", action="store_true", help="placa de riego por pulsos (canal 1)")
     p.add_argument("--wait", type=int, default=120, help="segundos de espera hasta verla en línea")
     p.set_defaults(func=cmd_register)
     for cmd, off in (("disable", True), ("enable", False)):
