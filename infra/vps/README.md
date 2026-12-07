@@ -86,7 +86,8 @@ demás, a los dos meses de vencer).
 
 **Correo de las invitaciones (opcional):** con los datos SMTP de un servicio de correo en
 `infra/vps/.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y `MAIL_FROM`) y un
-`deploy.sh`, el portal además le manda el link por correo a cada persona invitada. Sirve cualquier
+`deploy.sh`, el portal además le manda el link por correo a cada persona invitada. Los valores con
+espacios o símbolos van entre comillas, como muestra `.env.example`: `MAIL_FROM="PPC <invitaciones@cc-lab.space>"`. Sirve cualquier
 servicio de correo transaccional que entregue por SMTP. Antes hay que dar de alta el dominio del
 remitente en ese servicio y cargar en Cloudflare los registros DNS que pida (SPF y DKIM, y conviene
 DMARC): sin ellos los correos no salen o van a spam. Si el dominio ya tiene un registro SPF, el del
@@ -95,11 +96,30 @@ registros (`server.sh logs portal`, líneas `[correo]`) si manda correo y por d�
 la clave no aparece. Si un envío falla, la invitación queda y la pantalla le avisa a quien invita
 para que mande el link a mano. `MAIL_MAX_PER_HOUR` (120) es el tope de correos por hora entre todos.
 
+**«Olvidé mi contraseña» (opcional):** usa los mismos datos SMTP. Con ellos en `infra/vps/.env`, y
+después de `deploy.sh`:
+
+```bash
+ssh cc-lab-contabo /opt/ppc/src/infra/vps/server.sh restart keycloak   # sólo la primera vez
+infra/vps/admin.sh python3 infra/openremote/poc/setup_keycloak.py
+```
+
+El script le pone al realm ese servicio de correo y activa «¿Has olvidado tu contraseña?» en la
+pantalla de ingreso; sin `SMTP_HOST` la deja desactivada. El link del correo sirve 30 minutos y una
+sola vez, y al seguirlo se cierran las demás sesiones de la cuenta: quien hubiera entrado con la
+clave vieja queda afuera. La clave SMTP queda guardada también en la base de Keycloak.
+
+El correo sale de `infra/openremote/deployment/keycloak/themes/openremote/email`, que reemplaza al
+de OpenRemote (en inglés y con su pie). Keycloak mira esa carpeta al arrancar: por eso el reinicio,
+la primera vez y cada vez que cambie la plantilla. Es un minuto en que nadie puede ingresar; las
+sesiones abiertas y las placas no se enteran. Sin el reinicio la recuperación anda igual, pero el
+correo llega con la plantilla de OpenRemote.
+
 **Certificado de las placas:** vale 397 días. `deploy.sh` lo renueva solo si
 faltan menos de 30. Después: `server.sh certs` (el broker lo toma solo).
 
 ## Pendiente
 
 - Backups de la base y de los firmwares (pg_dump a R2). Incluye `ppc_portal`: si se pierde, el portal rearma un grupo por cuenta con las placas vinculadas en OpenRemote, pero no quién compartía con quién.
-- Correo de Keycloak: todavía no está configurado, así que no hay verificación de email ni «Olvidé mi contraseña». Usa la misma cuenta SMTP que las invitaciones.
+- Verificación de email al registrarse: desactivada. Hasta que se active, el link de una invitación hay que mandarlo por un medio privado (ver `docs/grupos/spec.md`, «Límites conocidos»).
 - Cloudflare Access delante de la consola de OpenRemote para el realm master.

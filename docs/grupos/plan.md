@@ -90,10 +90,15 @@ Alcance que elegiste: **todo en producción, por etapas**. Cada etapa se commite
 
 ## Etapa 4 — «Olvidé mi contraseña»
 
-- `infra/openremote/poc/setup_keycloak.py`: `smtpServer` del realm con la misma cuenta y `resetPasswordAllowed`. `OR_EMAIL_*` en los dos compose, para que el manager no lo pise si se edita el realm desde su consola (misma razón que `OR_IDENTITY_SESSION_MAX_MINUTES`).
-- Local, con Mailpit: pedir el cambio, seguir el link, entrar con la clave nueva; y que reiniciar el manager no borre la configuración.
-- Producción: aplicar con `infra/vps/admin.sh`. La prueba real la hacés vos con tu cuenta (no se cambia nada hasta que seguís el link).
-- **Propuesta de la revisión de seguridad de la etapa 2 (a confirmar):** activar la verificación de email en Keycloak y exigir el email verificado al aceptar una invitación. Con eso el link deja de servirle a quien no es dueño de la casilla, y se puede volver a invitar directamente como Dueño. Mirar también que «olvidé mi contraseña» cierre las otras sesiones de la cuenta.
+- `infra/openremote/poc/setup_keycloak.py`: con los mismos `SMTP_*` y `MAIL_FROM` del portal le pone el correo al realm (`smtpServer`) y activa `resetPasswordAllowed`; sin esos datos deja la recuperación desactivada.
+- Lo que apareció al probarlo, y cómo quedó:
+  - **El link vencía a los 5 minutos** (lo que trae Keycloak). Ahora sirve 30.
+  - **Cambiar la clave no cerraba las sesiones abiertas.** Keycloak 26.7.5 las cierra sólo si el formulario de clave nueva lo pide, y el del tema de OpenRemote no lo pide. Se resolvió sin tocar el tema: el flujo de recuperación del realm es una copia del de Keycloak con un paso más al final, el limitador de sesiones con tope 1 y «cerrar las más viejas». Corre cuando alguien sigue el link del correo, no cuando se lo pide.
+  - **El correo salía en inglés y con pie de OpenRemote.** Ahora es una plantilla propia en `infra/openremote/deployment/keycloak/themes/openremote/email`. Lleva el nombre del tema de OpenRemote a propósito: el manager le vuelve a poner ese tema de correo al realm cada vez que se lo edita desde su consola, y Keycloak prefiere el de la carpeta al empaquetado. Keycloak mira esa carpeta al arrancar, así que hace falta reiniciarlo una vez.
+  - **`OR_EMAIL_*` en los compose no hizo falta.** El manager de OpenRemote 1.34 sólo completa el correo de un realm que no lo tiene; al editar el realm desde su consola o al reiniciar conserva el correo, su clave, la recuperación, la duración del link y el flujo (comprobado en el stack local).
+- Local, con Mailpit en la red del stack: pedir el cambio en la pantalla real de Keycloak, seguir el link del correo, entrar con la clave nueva; la clave vieja deja de servir, la sesión que estaba abierta se cierra, el link no sirve dos veces, un email sin cuenta recibe la misma respuesta y ningún correo; editar el realm desde el manager y reiniciarlo no borran nada. 30 de 30.
+- Producción: necesita los datos SMTP. Después de cargarlos: `deploy.sh`, reiniciar Keycloak una vez (`server.sh restart keycloak`) y `infra/vps/admin.sh python3 infra/openremote/poc/setup_keycloak.py`. La prueba real la hacés vos con tu cuenta (no se cambia nada hasta que seguís el link).
+- **Propuesta de la revisión de seguridad de la etapa 2 (a confirmar):** activar la verificación de email en Keycloak y exigir el email verificado al aceptar una invitación. Con eso el link deja de servirle a quien no es dueño de la casilla, y se puede volver a invitar directamente como Dueño. (Seguir el link de recuperación no marca el email como verificado en esta versión de Keycloak.)
 
 ## Etapa 5 — Cierre
 

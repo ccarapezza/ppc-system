@@ -151,7 +151,13 @@ Datos, en una base nueva (`ppc_portal`) dentro del PostgreSQL que ya existe:
 - Quitar a alguien le corta el acceso de verdad, no sólo en la pantalla: OpenRemote le niega las placas.
 - Los vínculos de las placas que están en un grupo se manejan sólo desde el portal: uno hecho a mano en OpenRemote se borra en la siguiente corrección.
 
-**Keycloak**: el registro y el ingreso siguen siendo los suyos. Se le pasa el email de la invitación para que la pantalla venga cargada (probado con el registro en el Keycloak local, 26.7.5). Con la decisión 5 se le configura el correo y se activa «olvidé mi contraseña».
+**Keycloak**: el registro y el ingreso siguen siendo los suyos. Se le pasa el email de la invitación para que la pantalla venga cargada (probado con el registro en el Keycloak local, 26.7.5). Con la decisión 5 se le configura el correo (el mismo servicio que usa el portal) y se activa «olvidé mi contraseña»:
+
+- El link del correo sirve 30 minutos y una sola vez.
+- Al seguirlo se cierran las demás sesiones de la cuenta, así quien hubiera entrado con la clave vieja queda afuera. Keycloak sólo las cierra si lo pide el formulario de clave nueva, y el de OpenRemote no lo pide: se hace con un paso agregado al final del flujo de recuperación. Pedir el correo no cierra nada.
+- Para un email que no tiene cuenta, la pantalla contesta lo mismo y no se manda nada.
+- El correo es propio, en español y con el aspecto del de las invitaciones (`infra/openremote/deployment/keycloak/themes/openremote/email`): reemplaza al de OpenRemote, que está en inglés.
+- Todo lo configura `infra/openremote/poc/setup_keycloak.py`; sin datos de correo, la recuperación queda desactivada.
 
 ## 8. Correo y VPS
 
@@ -205,5 +211,6 @@ Rol «sólo ver» y permisos por placa dentro de un grupo · avisos por correo q
 ## 14. Límites conocidos
 
 - Los emails de las cuentas no están verificados. Mientras sea así, el link de una invitación hay que cuidarlo: si la dirección invitada todavía no tiene cuenta, quien lo consiga puede registrarse con ella y entrar al grupo (como Miembro, que es como se invita). Se resuelve cuando haya correo: verificación de email en Keycloak y exigirla al aceptar. Está propuesto para la etapa 4; recién ahí conviene volver a invitar directamente como Dueño.
+- Keycloak no pone tope a cuántas veces se puede pedir el correo de recuperación para una dirección: alguien puede hacerle llegar varios a otra persona. Si esa persona no sigue el link, no cambia nada.
 - Una placa de segunda mano sigue en el grupo de quien la tenía hasta que la desvincule.
 - Los grupos quedan en el mismo PostgreSQL que todo lo demás, que hoy no tiene respaldo automático.

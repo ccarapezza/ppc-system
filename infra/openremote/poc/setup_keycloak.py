@@ -3,8 +3,13 @@
 
 Realm ppc:
   - lo crea si falta (por la API de OpenRemote, que arma sus clientes y roles);
-  - registro abierto con el email como usuario; sin verificación ni
-    recuperación de contraseña mientras no haya SMTP;
+  - registro abierto con el email como usuario, sin verificación de email;
+  - «Olvidé mi contraseña»: activado si el .env tiene los datos del correo
+    (los mismos SMTP_* con que el portal manda las invitaciones), y con
+    ellos queda configurado el correo del realm. Sin esos datos, desactivado.
+    El link del correo sirve 30 minutos y al seguirlo se cierran las demás
+    sesiones de la cuenta. La plantilla del correo está en
+    infra/openremote/deployment/keycloak/themes/openremote/email;
   - roles de un usuario nuevo: restricted_user + read:assets +
     write:attributes + read:insights (sólo ve y maneja sus placas);
   - idioma: español por defecto, inglés como alternativa;
@@ -26,11 +31,14 @@ Lee de infra/openremote/.env (o del archivo de PPC_ENV):
   OR_ADMIN_PASSWORD   clave del admin (se usa admin-cli del realm master)
   PORTAL_URLS         orígenes del portal separados por coma
                       (p. ej. http://localhost:3001,https://app.cc-lab.space)
+  SMTP_HOST, SMTP_PORT, SMTP_SECURITY, SMTP_USER, SMTP_PASSWORD, MAIL_FROM
+                      (opcionales) el servicio de correo; ver infra/vps/.env.example
 Variables opcionales: OR_URL (por defecto https://localhost).
 """
 import contextlib
 import json
 import os
+import re
 import ssl
 import sys
 import urllib.error
@@ -45,6 +53,11 @@ PORTAL_CLIENT = "ppc-portal"
 SESSION_SECONDS = 30 * 24 * 3600
 # Vida del token de acceso del portal
 PORTAL_TOKEN_SECONDS = 300
+# Cuánto sirve el link de «Olvidé mi contraseña» (Keycloak trae 5 minutos:
+# poco para un correo que puede tardar en llegar)
+RESET_LINK_SECONDS = 30 * 60
+# Copia del flujo "reset credentials" de Keycloak, con un paso más
+RESET_FLOW = "ppc reset credentials"
 SERVICE_CLIENTS = {
     # cliente: (nombre, roles del cliente "openremote", variable del secret)
     "ppc-provisioner": ("PPC: alta de placas", {"read", "write"}, "OR_PPC_CLIENT"),
@@ -124,6 +137,41 @@ def direct_grants(base, kc_token, client_id):
         request("PUT", f"{clients}/{cid}", kc_token, {"directAccessGrantsEnabled": before})
 
 
+def smtp_settings(env):
+    """El correo del realm, de las mismas variables con que el portal manda las
+    invitaciones (ppc-web-portal/src/lib/server/mail/config.ts). None si no hay."""
+    host = env.get("SMTP_HOST", "").strip()
+    if not host:
+        return None
+    port = env.get("SMTP_PORT", "").strip() or "587"
+    if not port.isdigit() or not 0 < int(port) < 65536:
+        sys.exit("SMTP_PORT no es un puerto")
+    security = env.get("SMTP_SECURITY", "").strip().lower() or ("tls" if port == "465" else "starttls")
+    if security not in ("starttls", "tls", "none"):
+        sys.exit("SMTP_SECURITY tiene que ser starttls, tls o none")
+    user, password = env.get("SMTP_USER", "").strip(), env.get("SMTP_PASSWORD", "")
+    if bool(user) != bool(password):
+        sys.exit("SMTP_USER y SMTP_PASSWORD van juntos")
+    if security == "none" and user:
+        sys.exit("SMTP_SECURITY=none mandaría la clave sin cifrar: sólo sirve sin usuario")
+    # "Nombre <dirección>" o la dirección sola
+    sender = env.get("MAIL_FROM", "").strip()
+    named = re.fullmatch(r'([^<>"]*)<([^<>\s]+)>', sender)
+    name, address = (named.group(1).strip(), named.group(2)) if named else ("", sender)
+    if not re.fullmatch(r"[^@\s<>]+@[^@\s<>]+\.[A-Za-z]{2,}", address):
+        sys.exit("Falta MAIL_FROM, o no es un remitente válido")
+    smtp = {
+        "host": host, "port": port, "from": address,
+        "ssl": str(security == "tls").lower(), "starttls": str(security == "starttls").lower(),
+        "auth": str(bool(user)).lower(),
+    }
+    if name:
+        smtp["fromDisplayName"] = name
+    if user:
+        smtp.update(user=user, password=password)
+    return smtp
+
+
 def ensure_realm(base, kc_token, password):
     if any(r["realm"] == REALM for r in request("GET", f"{base}/auth/admin/realms", kc_token) or []):
         return
@@ -136,6 +184,41 @@ def ensure_realm(base, kc_token, password):
         "duplicateEmailsAllowed": False,
     })
     print(f"Realm {REALM} creado")
+
+
+def ensure_reset_flow(admin, token):
+    """Seguir el link de «Olvidé mi contraseña» cierra las demás sesiones de la
+    cuenta: quien haya entrado con la clave vieja queda afuera.
+
+    Keycloak sólo las cierra si el formulario de clave nueva lo pide, y el de
+    OpenRemote no lo pide. Se logra con un paso más al final del flujo de
+    recuperación: el limitador de sesiones, con tope 1 y «cerrar las más
+    viejas». Corre recién cuando alguien sigue el link del correo (no cuando
+    se lo pide), y sólo en este flujo: el ingreso normal no tiene tope."""
+    flows = f"{admin}/authentication/flows"
+    ours = f"{flows}/{urllib.parse.quote(RESET_FLOW)}"
+    if not any(f["alias"] == RESET_FLOW for f in request("GET", flows, token)):
+        request("POST", f"{flows}/{urllib.parse.quote('reset credentials')}/copy", token, {"newName": RESET_FLOW})
+
+    def limiter():
+        return next((e for e in request("GET", f"{ours}/executions", token)
+                     if e.get("providerId") == "user-session-limits"), None)
+
+    step = limiter()
+    if not step:
+        request("POST", f"{ours}/executions/execution", token, {"provider": "user-session-limits"})
+        step = limiter()
+    if step["requirement"] != "REQUIRED":
+        request("PUT", f"{ours}/executions", token, {**step, "requirement": "REQUIRED"})
+    config = {"alias": "ppc-cerrar-otras-sesiones", "config": {
+        "userRealmLimit": "1", "userClientLimit": "0", "behavior": "Terminate oldest session", "errorMessage": "",
+    }}
+    if step.get("authenticationConfig"):
+        request("PUT", f"{admin}/authentication/config/{step['authenticationConfig']}", token,
+                {"id": step["authenticationConfig"], **config})
+    else:
+        request("POST", f"{admin}/authentication/executions/{step['id']}/config", token, config)
+    request("PUT", admin, token, {"resetCredentialsFlow": RESET_FLOW})
 
 
 def ensure_default_roles(admin, token):
@@ -164,9 +247,14 @@ def main():
     ensure_realm(base, token, env["OR_ADMIN_PASSWORD"])
     admin = f"{base}/auth/admin/realms/{REALM}"
 
-    # Registro, idioma y fuerza bruta. Sin SMTP no hay verificación de email
-    # ni recuperación de contraseña.
+    # Registro, idioma y fuerza bruta. «Olvidé mi contraseña» manda un correo:
+    # se activa sólo si hay con qué mandarlo. El manager no pisa este correo
+    # cuando se edita el realm desde su consola (sólo completa el que falta, y
+    # con sus propias variables OR_EMAIL_*, que acá no se usan).
+    smtp = smtp_settings(env)
     request("PUT", admin, token, {
+        "smtpServer": smtp or {}, "resetPasswordAllowed": smtp is not None,
+        "actionTokenGeneratedByUserLifespan": RESET_LINK_SECONDS,
         "registrationAllowed": True, "registrationEmailAsUsername": True,
         "loginWithEmailAllowed": True, "duplicateEmailsAllowed": False, "rememberMe": True,
         "internationalizationEnabled": True, "supportedLocales": ["es", "en"], "defaultLocale": "es",
@@ -182,6 +270,13 @@ def main():
     request("PUT", f"{base}/auth/admin/realms/master", token, {"bruteForceProtected": True})
     print(f"Realm {REALM}: registro con email, español por defecto (es, en), protección contra fuerza bruta, "
           f"sesión de {SESSION_SECONDS // 86400} días")
+    ensure_reset_flow(admin, token)
+    if smtp:
+        how = "TLS" if smtp["ssl"] == "true" else "STARTTLS" if smtp["starttls"] == "true" else "sin cifrar"
+        print(f"Realm {REALM}: correo por {smtp['host']}:{smtp['port']} ({how}), de parte de {smtp['from']}; "
+              f"«Olvidé mi contraseña» activado (el link sirve {RESET_LINK_SECONDS // 60} minutos y cierra las demás sesiones)")
+    else:
+        print(f"Realm {REALM}: sin correo configurado (SMTP_HOST); «Olvidé mi contraseña» desactivado")
     ensure_default_roles(admin, token)
 
     client = {

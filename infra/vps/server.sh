@@ -4,6 +4,8 @@
 #   server.sh up          construye y levanta todo (idempotente)
 #   server.sh ps          estado de los contenedores
 #   server.sh logs [svc]  últimos logs
+#   server.sh restart svc reinicia un servicio (p. ej. keycloak, para que tome
+#                         una plantilla de correo nueva)
 #   server.sh certs       toma un certificado renovado (nginx; el broker solo)
 #   server.sh consola     levanta la consola de hawkBit (127.0.0.1:8088)
 #   server.sh down        baja todo (los datos quedan en los volúmenes)
@@ -43,9 +45,14 @@ case "${1:-}" in
     ;;
   ps) dc ps -a --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}' ;;
   logs) shift; dc logs --tail 80 "$@" ;;
+  restart)
+    shift
+    [ $# -gt 0 ] || { echo "¿qué servicio? (server.sh ps los lista)" >&2; exit 1; }
+    dc restart "$@" && dc ps --format 'table {{.Service}}\t{{.Status}}' "$@"
+    ;;
   certs) dc exec -T ddi-proxy nginx -c /etc/nginx/ppc/nginx.conf -s reload && echo "nginx tomó el certificado; el broker lo toma solo en 1 min" ;;
   consola) dc --profile consola up -d hawkbit-ui && echo "consola en 127.0.0.1:8088 (túnel SSH). Bajarla: server.sh consola-off" ;;
   consola-off) dc --profile consola stop hawkbit-ui ;;
   down) dc --profile consola --profile tunel down ;;
-  *) sed -n '2,10p' "$0"; exit 1 ;;
+  *) sed -n '2,12p' "$0"; exit 1 ;;
 esac
