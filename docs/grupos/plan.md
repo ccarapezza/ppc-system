@@ -83,7 +83,7 @@ Alcance que elegiste: **todo en producción, por etapas**. Cada etapa se commite
 ## Etapa 3 — Envío por correo
 
 - `mailer.ts` con `nodemailer` por SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`); plantilla de la invitación en texto y HTML (spec §4); si el envío falla, la invitación queda y se ofrece el link.
-- Local: un servidor de correo de prueba en Docker (Mailpit) para ver el correo y seguir su link en la suite `grupos`.
+- Local: un servidor de correo de prueba en Docker (Mailpit) para ver el correo y seguir su link. En el navegador es una suite aparte, `correo`, porque necesita el portal con el correo encendido; `grupos` sigue probando el portal sin correo.
 - **Necesita de vos** la cuenta del servicio de correo y los registros DNS (ver abajo). Hasta entonces producción invita con «Copiar link».
 - Verificación en producción: te invito a un email tuyo y me decís si llegó a la bandeja o a spam.
 - De la revisión de seguridad de la etapa 2: la plantilla HTML escapa el nombre del grupo y el de quien invita; el nombre y el email de quien invita los declara su cuenta, así que el correo no los presenta como verificados; y el envío lleva un tope total por hora, además de los topes por persona y por grupo.

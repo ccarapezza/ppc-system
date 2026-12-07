@@ -34,22 +34,23 @@ export async function startPostgres(name = `ppc-portal-test-${process.pid}`, { p
   };
   try {
     const port = docker(['port', name, '5432/tcp']).trim().split(':').pop();
-    // Al crearse, el servidor arranca, se configura y vuelve a arrancar: se
-    // espera a que conteste dos veces seguidas
-    let ready = 0;
-    for (let i = 0; i < 120 && ready < 2; i += 1) {
+    // Al crearse, el servidor arranca, se configura, se apaga y vuelve a
+    // arrancar. El de la configuración sólo atiende por el socket: se espera al
+    // definitivo, que es el único que contesta por la red
+    let ready = false;
+    for (let i = 0; i < 240 && !ready; i += 1) {
       try {
-        docker(['exec', name, 'psql', '-U', 'postgres', '-Atc', 'SELECT 1']);
-        ready += 1;
+        docker(['exec', name, 'pg_isready', '-q', '-h', '127.0.0.1', '-U', 'postgres']);
+        ready = true;
       } catch {
-        ready = 0;
+        await sleep(500);
       }
-      await sleep(500);
     }
-    if (ready < 2) throw new Error('El PostgreSQL de prueba no arrancó');
-    docker(['exec', '-i', name, 'psql', '-q', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-v', `pw=${PASSWORD}`], { input: readFileSync(DB_SQL) });
+    if (!ready) throw new Error('El PostgreSQL de prueba no arrancó');
     // Dos veces: el script se puede correr de nuevo sin romper nada
-    docker(['exec', '-i', name, 'psql', '-q', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-v', `pw=${PASSWORD}`], { input: readFileSync(DB_SQL) });
+    for (let i = 0; i < 2; i += 1) {
+      docker(['exec', '-i', name, 'psql', '-q', '-h', '127.0.0.1', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-v', `pw=${PASSWORD}`], { input: readFileSync(DB_SQL) });
+    }
     const url = `postgres://ppc_portal:${PASSWORD}@127.0.0.1:${port}/ppc_portal`;
     for (let i = 0; i < 40; i += 1) {
       if (await connects(url)) return { url, name, stop };

@@ -3,10 +3,12 @@
 // lo pide (o al levantar el portal, ver src/instrumentation.ts).
 import { createDb } from '../db.ts';
 import { allLinks, assetOwners, linkAsset, unlinkAsset } from '../openremoteLinker.ts';
+import { mailSetup } from '../mail/config.ts';
+import { createMailer } from '../mail/mailer.ts';
 import { GroupError } from './errors.ts';
 import { migrate } from './schema.ts';
 import { createGroupService } from './service.ts';
-import type { GroupService } from './service.ts';
+import type { GroupService, MailPort } from './service.ts';
 import { parseSyncMode } from './sync.ts';
 
 interface Holder {
@@ -47,6 +49,23 @@ async function importAndCompare(service: GroupService, mode: string): Promise<vo
   }
 }
 
+// Con qué se mandan las invitaciones. Sin correo configurado (o mal
+// configurado) no es un error: quien invita copia el link.
+function mailer(): MailPort | undefined {
+  const setup = mailSetup(process.env);
+  if (setup.state === 'on') {
+    const { host, port, security, from } = setup.config;
+    console.log(`[correo] las invitaciones se mandan por ${host}:${port} (${security}), de parte de ${from}`);
+    return createMailer(setup.config);
+  }
+  if (setup.state === 'bad') {
+    console.error(`[correo] la configuración no sirve (${setup.problems.join('; ')}): las invitaciones no se mandan, se copia el link`);
+  } else {
+    console.log('[correo] sin SMTP configurado: las invitaciones no se mandan, se copia el link');
+  }
+  return undefined;
+}
+
 async function start(): Promise<GroupService> {
   const url = process.env.DATABASE_URL;
   if (!url) throw new GroupError(503, 'no_database', 'El portal no tiene configurada su base de datos.');
@@ -59,7 +78,8 @@ async function start(): Promise<GroupService> {
     throw err;
   }
   const mode = parseSyncMode(process.env.GROUPS_SYNC);
-  const service = createGroupService({ db, linker: { assetOwners, allLinks, linkAsset, unlinkAsset }, mode });
+  const mail = mailer();
+  const service = createGroupService({ db, linker: { assetOwners, allLinks, linkAsset, unlinkAsset }, mode, ...(mail ? { mail } : {}) });
 
   void importAndCompare(service, mode);
   // Lo que quedó pendiente porque OpenRemote no respondía se completa solo

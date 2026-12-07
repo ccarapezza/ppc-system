@@ -199,6 +199,17 @@ services:
       # OpenRemote dura hasta la siguiente comparación). report: los que
       # sobran sólo los informa.
       GROUPS_SYNC: ${GROUPS_SYNC:-apply}
+      # Correo de las invitaciones, por SMTP (opcional). Sin SMTP_HOST el portal
+      # no manda nada y quien invita copia el link. PORTAL_URL es la dirección
+      # que lleva el link del correo.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_MAX_PER_HOUR: ${MAIL_MAX_PER_HOUR:-120}
+      PORTAL_URL: https://${PORTAL_HOSTNAME}
 
   # Publica app. e iot. sin abrir puertos (conexión saliente a Cloudflare)
   cloudflared:

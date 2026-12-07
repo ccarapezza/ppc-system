@@ -6,9 +6,13 @@
 // vez verifica los tokens contra este Keycloak y maneja los vínculos en este
 // OpenRemote, como en producción. Los dos van en el mismo puerto, igual que
 // allá: /auth es Keycloak y /api es OpenRemote.
+//
+// Con `mail` se suma un servidor de correo de prueba (Mailpit, en Docker) y el
+// portal queda configurado para mandar por él: nada sale de esta PC.
 import { decodeJwt } from 'jose';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { startMailpit } from '../../test/db/mailpit.mjs';
 import { startPostgres } from '../../test/db/postgres.mjs';
 import { CLIENT_ID, startIdp } from './idp.mjs';
 import { PUERTO_NUBE } from './mundo.mjs';
@@ -27,7 +31,11 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export async function startServers() {
+export const MAIL_FROM = 'PPC de prueba <invitaciones@ejemplo.test>';
+
+// `mail`: con servidor de correo · `portalUrl`: la dirección del portal, que
+// es la que llevan los links de los correos
+export async function startServers({ mail = false, portalUrl } = {}) {
   const idp = await startIdp({ port: PUERTO_NUBE });
   const base = idp.issuer.slice(0, -REALM.length);
 
@@ -254,6 +262,16 @@ export async function startServers() {
     await idp.stop();
     throw err;
   }
+  let mailbox = null;
+  if (mail) {
+    try {
+      mailbox = await startMailpit(`ppc-portal-e2e-mail-${process.pid}`);
+    } catch (err) {
+      database.stop();
+      await idp.stop();
+      throw err;
+    }
+  }
   const pool = new pg.Pool({ connectionString: database.url, max: 2 });
 
   return {
@@ -262,6 +280,8 @@ export async function startServers() {
     cloud,
     // Para dejar la base como haga falta (una invitación vencida) o mirarla
     sql: async (text, params) => (await pool.query(text, params)).rows,
+    // Los correos que mandó el portal (null si se levantó sin correo)
+    mail: mailbox,
     // Lo que el portal necesita en su entorno para hablar con todo esto
     env: {
       OR_URL: base,
@@ -269,13 +289,24 @@ export async function startServers() {
       OR_LINKER_CLIENT_SECRET: LINKER_SECRET,
       DATABASE_URL: database.url,
       GROUPS_SYNC: 'apply',
+      ...(mailbox ? {
+        SMTP_HOST: '127.0.0.1',
+        SMTP_PORT: String(mailbox.smtpPort),
+        SMTP_SECURITY: 'none',
+        MAIL_FROM,
+        PORTAL_URL: portalUrl,
+      } : {}),
     },
     async stop() {
       await pool.end().catch(() => undefined);
       database.stop();
+      mailbox?.stop();
       await idp.stop();
     },
     // Lo que se puede hacer sin esperar (al salir del proceso)
-    stopNow: () => database.stop(),
+    stopNow: () => {
+      database.stop();
+      mailbox?.stop();
+    },
   };
 }

@@ -78,11 +78,22 @@ grupos y placas hay y si los vínculos de OpenRemote coinciden con los grupos. `
 `report` los que sobran sólo los informa. En los dos modos, a quien se quita de un grupo se le corta el
 acceso: el corte queda anotado en la base y se cumple aunque OpenRemote no responda en ese momento.
 
-**Invitaciones:** el portal todavía no manda correo. Quien invita copia el link que le muestra el portal
-y lo manda en un mensaje privado (los emails de las cuentas no están verificados: quien tenga el link
-podría entrar en lugar de la persona invitada). En la base queda la huella de cada link, no el link: no se puede recuperar,
-sólo emitir otro. Las invitaciones viejas se borran solas (las anuladas a la semana; las demás, a los
-dos meses de vencer).
+**Invitaciones:** quien invita ve el link una sola vez, al crearlo, y lo puede copiar para mandarlo en
+un mensaje privado (los emails de las cuentas no están verificados: quien tenga el link podría entrar
+en lugar de la persona invitada). En la base queda la huella de cada link, no el link: no se puede
+recuperar, sólo emitir otro. Las invitaciones viejas se borran solas (las anuladas a la semana; las
+demás, a los dos meses de vencer).
+
+**Correo de las invitaciones (opcional):** con los datos SMTP de un servicio de correo en
+`infra/vps/.env` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y `MAIL_FROM`) y un
+`deploy.sh`, el portal además le manda el link por correo a cada persona invitada. Sirve cualquier
+servicio de correo transaccional que entregue por SMTP. Antes hay que dar de alta el dominio del
+remitente en ese servicio y cargar en Cloudflare los registros DNS que pida (SPF y DKIM, y conviene
+DMARC): sin ellos los correos no salen o van a spam. Si el dominio ya tiene un registro SPF, el del
+servicio se suma a ese mismo registro; no puede haber dos. Al arrancar, el portal dice en sus
+registros (`server.sh logs portal`, líneas `[correo]`) si manda correo y por dónde, o qué dato falta;
+la clave no aparece. Si un envío falla, la invitación queda y la pantalla le avisa a quien invita
+para que mande el link a mano. `MAIL_MAX_PER_HOUR` (120) es el tope de correos por hora entre todos.
 
 **Certificado de las placas:** vale 397 días. `deploy.sh` lo renueva solo si
 faltan menos de 30. Después: `server.sh certs` (el broker lo toma solo).
@@ -90,5 +101,5 @@ faltan menos de 30. Después: `server.sh certs` (el broker lo toma solo).
 ## Pendiente
 
 - Backups de la base y de los firmwares (pg_dump a R2). Incluye `ppc_portal`: si se pierde, el portal rearma un grupo por cuenta con las placas vinculadas en OpenRemote, pero no quién compartía con quién.
-- SMTP: sin él no hay verificación de email ni recuperación de contraseña.
+- Correo de Keycloak: todavía no está configurado, así que no hay verificación de email ni «Olvidé mi contraseña». Usa la misma cuenta SMTP que las invitaciones.
 - Cloudflare Access delante de la consola de OpenRemote para el realm master.

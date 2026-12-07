@@ -97,6 +97,7 @@ Lo que cambia para las placas:
 - Asunto: `{Nombre} te invitó al grupo «{grupo}» en PPC`.
 - Dice quién invita (nombre y email), a qué grupo, con qué rol y hasta cuándo sirve; un botón **Ver la invitación**; y que si no la esperaba puede ignorarla.
 - Texto plano y HTML. Responder el correo le escribe a quien invitó.
+- Sin imágenes ni adjuntos, y con un solo link: el de la invitación. El nombre y el email de quien invita son los que esa persona cargó en su cuenta, y el correo lo dice.
 
 ## 5. Portal
 
@@ -154,7 +155,8 @@ Datos, en una base nueva (`ppc_portal`) dentro del PostgreSQL que ya existe:
 
 ## 8. Correo y VPS
 
-- El portal manda el correo por **SMTP**, con cualquier proveedor: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y `MAIL_FROM` en `infra/vps/.env`.
+- El portal manda el correo por **SMTP**, con cualquier proveedor: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y `MAIL_FROM` en `infra/vps/.env`. La conexión va cifrada (STARTTLS, o TLS en el puerto 465).
+- Si el envío falla o tarda más de 15 segundos, la invitación queda y la pantalla se lo avisa a quien invita, que tiene el link para mandarlo a mano. Además de los topes por persona y por grupo, el portal manda hasta 120 correos por hora entre todos (`MAIL_MAX_PER_HOUR`).
 - **Sin SMTP configurado todo funciona igual, salvo el envío**: la dueña copia el link. Sirve para quien instale PPC en su propio servidor.
 - Para que los correos no caigan en spam hay que cargar en el DNS de `cc-lab.space` los registros SPF, DKIM y DMARC que indique el proveedor (se cargan a mano en Cloudflare).
 - Base `ppc_portal` con su propio usuario, creada como la de hawkBit (`db.sql` + `server.sh`). El portal aplica sus cambios de esquema al arrancar y usa pocas conexiones (el PostgreSQL tiene 50 en total).
