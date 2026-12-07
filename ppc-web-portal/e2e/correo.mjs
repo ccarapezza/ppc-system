@@ -147,7 +147,8 @@ export default async function run({ browser, base, out, servers, portalLog }) {
     const link = await inviteFromPanel(owner, invited);
     check('avisa que el correo no salió y deja el link para mandarlo a mano',
       await panel(owner).getByText(`No pudimos mandarle el correo a ${invited}. Copiá el link y mandáselo vos, en un mensaje privado.`).isVisible(), `${Date.now() - since} ms`);
-    check('la invitación quedó entre las pendientes', (await pendingOf(owner).getByText(invited, { exact: true }).count()) === 1);
+    // La lista de pendientes se vuelve a pedir después de mostrar el aviso
+    check('la invitación quedó entre las pendientes', await until(async () => (await pendingOf(owner).getByText(invited, { exact: true }).count()) === 1, 15000));
     await shot(owner, 'panel-sin-correo');
 
     const guest = await browserFor(MOBILE);
