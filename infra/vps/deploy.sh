@@ -20,14 +20,22 @@ rand() { openssl rand -base64 30 | tr -d '/+=\n' | cut -c1-32; }
 
 # 1. Configuración
 if [ ! -f "$ENV" ]; then
-  awk -v a="$(rand)" -v b="$(rand)" -v c="$(rand)" -v d="$(rand)" '
+  awk -v a="$(rand)" -v b="$(rand)" -v c="$(rand)" -v d="$(rand)" -v e="$(rand)" '
     /^OR_ADMIN_PASSWORD=$/      { print $0 a; next }
     /^HAWKBIT_DB_PASSWORD=$/    { print $0 b; next }
     /^HAWKBIT_ADMIN_PASSWORD=$/ { print $0 c; next }
     /^MQTT_ADMIN_PASSWORD=$/    { print $0 d; next }
+    /^PORTAL_DB_PASSWORD=$/     { print $0 e; next }
     { print }' "$HERE/.env.example" > "$ENV"
   echo "creado $ENV con contraseñas aleatorias: completar TUNNEL_ID y volver a correr"
   exit 1
+fi
+# Un .env de antes de los grupos no tiene la clave de la base del portal: se le
+# genera una (el usuario de la base toma esta clave en cada despliegue)
+if ! grep -q '^PORTAL_DB_PASSWORD=.' "$ENV"; then
+  sed -i '/^PORTAL_DB_PASSWORD=$/d' "$ENV"
+  printf '\n# Portal: base propia (grupos)\nPORTAL_DB_PASSWORD=%s\n' "$(rand)" >> "$ENV"
+  echo "agregada PORTAL_DB_PASSWORD a $ENV"
 fi
 set -a; . "$ENV"; set +a
 : "${VPS_SSH:?}" "${PPC_HOME:?}" "${TUNNEL_ID:?falta TUNNEL_ID en $ENV}" "${BOARD_HOSTS:?}"

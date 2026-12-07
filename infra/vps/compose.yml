@@ -185,10 +185,18 @@ services:
         NEXT_PUBLIC_OR_API_URL: https://${OR_HOSTNAME}/api/ppc
     image: ppc/portal
     mem_limit: 384m
+    depends_on:
+      postgresql: { condition: service_healthy }
     environment:
       OR_URL: https://${OR_HOSTNAME}
       OR_LINKER_CLIENT_ID: ${OR_LINKER_CLIENT_ID:-ppc-linker}
       OR_LINKER_CLIENT_SECRET: ${OR_LINKER_CLIENT_SECRET:-}
+      # Base propia del portal (grupos): la crea server.sh con portal-db.sql y
+      # las tablas las arma el portal al arrancar
+      DATABASE_URL: postgres://ppc_portal:${PORTAL_DB_PASSWORD:?falta PORTAL_DB_PASSWORD}@postgresql:5432/ppc_portal
+      # Vínculos de OpenRemote derivados de los grupos. report: agrega los que
+      # faltan y sólo informa los que sobran. apply: además los borra.
+      GROUPS_SYNC: ${GROUPS_SYNC:-report}
 
   # Publica app. e iot. sin abrir puertos (conexión saliente a Cloudflare)
   cloudflared:

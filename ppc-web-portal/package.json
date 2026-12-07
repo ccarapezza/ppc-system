@@ -8,6 +8,8 @@
     "start": "next start -p 3001",
     "lint": "next lint",
     "test": "node --experimental-strip-types --test test/*.test.mjs",
+    "test:db": "node test/db/correr.mjs",
+    "db:local": "node test/db/local.mjs",
     "dev:local": "NODE_EXTRA_CA_CERTS=../infra/openremote/certs/localhost.pem next dev --turbopack -p 3001",
     "start:local": "NODE_EXTRA_CA_CERTS=../infra/openremote/certs/localhost.pem next start -p 3001"
   },
@@ -18,6 +20,7 @@
     "jose": "^6.2.17",
     "next": "15.3.4",
     "oidc-client-ts": "^3.5.0",
+    "pg": "^8.23.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
@@ -25,6 +28,7 @@
     "@eslint/eslintrc": "^3.3.1",
     "@tailwindcss/postcss": "^4.1.10",
     "@types/node": "^20.19.1",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "eslint": "^9.29.0",

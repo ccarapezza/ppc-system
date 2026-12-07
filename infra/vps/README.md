@@ -32,7 +32,7 @@ RAM: unos 2,2 GB en uso al arrancar (medido); los límites suman 5,7 GB. La cons
 | VPS, `/opt/ppc/src/` | el código (lo sube `deploy.sh`; se reemplaza en cada deploy) |
 | VPS, `/opt/ppc/{.env,certs,cloudflared}` | copia de los secretos (600) |
 | VPS, `/opt/ppc/data/devices.json` | hash de la credencial de cada placa |
-| VPS, volúmenes `ppc_*` | base de datos (OpenRemote, Keycloak, hawkBit), firmwares |
+| VPS, volúmenes `ppc_*` | base de datos (OpenRemote, Keycloak, hawkBit y `ppc_portal`, la de los grupos del portal), firmwares |
 
 Respaldar offline `infra/vps/.env` junto con `~/.ppc-ota-keys`.
 
@@ -71,11 +71,18 @@ infra/vps/admin.sh             # sólo el túnel: consola hawkBit (server.sh con
                                # en 127.0.0.1:18088, MQTT Explorer en 127.0.0.1:11883
 ```
 
+**Grupos del portal:** la base `ppc_portal` la crea `server.sh up` (`portal-db.sql`) y las tablas, el
+portal al arrancar. En sus registros (`server.sh logs portal`) dice, cada vez que arranca, cuántos
+grupos y placas hay y si los vínculos de OpenRemote coinciden con los grupos. `GROUPS_SYNC` en el
+`.env`: `report` agrega los vínculos que faltan y sólo informa los que sobran; `apply` además los borra.
+En los dos modos, a quien se quita de un grupo se le corta el acceso: el corte queda anotado en la base
+y se cumple aunque OpenRemote no responda en ese momento.
+
 **Certificado de las placas:** vale 397 días. `deploy.sh` lo renueva solo si
 faltan menos de 30. Después: `server.sh certs` (el broker lo toma solo).
 
 ## Pendiente
 
-- Backups de la base y de los firmwares (pg_dump a R2).
+- Backups de la base y de los firmwares (pg_dump a R2). Incluye `ppc_portal`: si se pierde, el portal rearma un grupo por cuenta con las placas vinculadas en OpenRemote, pero no quién compartía con quién.
 - SMTP: sin él no hay verificación de email ni recuperación de contraseña.
 - Cloudflare Access delante de la consola de OpenRemote para el realm master.

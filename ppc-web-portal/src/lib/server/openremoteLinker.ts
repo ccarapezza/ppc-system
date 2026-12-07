@@ -8,10 +8,26 @@ const OR_URL = (process.env.OR_URL ?? 'https://localhost').replace(/\/+$/, '');
 const REALM = config.orRealm;
 const CLIENT_ID = process.env.OR_LINKER_CLIENT_ID ?? 'ppc-linker';
 const CLIENT_SECRET = process.env.OR_LINKER_CLIENT_SECRET ?? '';
+// Si OpenRemote no contesta en este tiempo, el pedido falla y se puede reintentar
+const TIMEOUT_MS = 10_000;
 
+// OpenRemote (o su Keycloak) no hizo lo pedido. `status` es el estado HTTP con
+// que contestó; 0 si no contestó (sin red, o tardó más que TIMEOUT_MS).
 export class LinkerError extends Error {
+  // Para reconocerlo sin instanceof: el servidor puede cargar este módulo más de una vez
+  readonly cloud = true;
+
   constructor(public readonly status: number, message: string) {
     super(message);
+  }
+}
+
+// fetch con el plazo de siempre; si no hay respuesta, un LinkerError con estado 0
+async function request(url: string, init: RequestInit, what: string): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (err) {
+    throw new LinkerError(0, `${what}: sin respuesta (${err instanceof Error ? err.name : 'error'})`);
   }
 }
 
@@ -20,30 +36,37 @@ let cachedToken: { value: string; expiresAt: number } | null = null;
 async function serviceToken(): Promise<string> {
   if (cachedToken && Date.now() < cachedToken.expiresAt) return cachedToken.value;
   if (!CLIENT_SECRET) throw new LinkerError(500, 'Falta OR_LINKER_CLIENT_SECRET en el entorno del portal');
-  const res = await fetch(`${OR_URL}/auth/realms/${REALM}/protocol/openid-connect/token`, {
+  const res = await request(`${OR_URL}/auth/realms/${REALM}/protocol/openid-connect/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'client_credentials', client_id: CLIENT_ID, client_secret: CLIENT_SECRET,
     }),
-    cache: 'no-store',
-  });
-  if (!res.ok) throw new LinkerError(res.status, `Token de servicio: HTTP ${res.status}`);
-  const data = await res.json();
-  cachedToken = { value: data.access_token, expiresAt: Date.now() + (data.expires_in - 30) * 1000 };
+  }, 'Token de servicio');
+  // Sin token no se puede pedir nada: no es un rechazo de un pedido en particular
+  if (!res.ok) throw new LinkerError(res.status >= 500 ? res.status : 502, `Token de servicio: HTTP ${res.status}`);
+  const data = await res.json().catch(() => null);
+  if (typeof data?.access_token !== 'string') throw new LinkerError(502, 'Token de servicio: respuesta sin token');
+  const lifetime = typeof data.expires_in === 'number' ? data.expires_in : 60;
+  cachedToken = { value: data.access_token, expiresAt: Date.now() + (lifetime - 30) * 1000 };
   return cachedToken.value;
 }
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${OR_URL}/api/${REALM}${path}`, {
+  const what = `OpenRemote ${method} ${path.split('?')[0]}`;
+  const res = await request(`${OR_URL}/api/${REALM}${path}`, {
     method,
     headers: { Authorization: `Bearer ${await serviceToken()}`, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-    cache: 'no-store',
-  });
-  if (!res.ok) throw new LinkerError(res.status, `OpenRemote ${method} ${path}: HTTP ${res.status}`);
-  const text = await res.text();
-  return (text ? JSON.parse(text) : undefined) as T;
+  }, what);
+  if (res.status === 401) cachedToken = null;  // el próximo pedido saca un token nuevo
+  if (!res.ok) throw new LinkerError(res.status, `${what}: HTTP ${res.status}`);
+  try {
+    const text = await res.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  } catch {
+    throw new LinkerError(502, `${what}: respuesta ilegible`);
+  }
 }
 
 export interface LinkableAsset {
@@ -75,6 +98,13 @@ export async function assetOwners(assetId: string): Promise<string[]> {
     'GET', `/asset/user/link?realm=${REALM}&assetId=${encodeURIComponent(assetId)}`,
   );
   return links.map((l) => l.id.userId);
+}
+
+// Todos los vínculos placa-cuenta del realm. (Filtrar por cuenta no se puede:
+// OpenRemote 1.34 le contesta 403 a este usuario de servicio.)
+export async function allLinks(): Promise<{ userId: string; assetId: string }[]> {
+  const links = await api<{ id: { userId: string; assetId: string } }[]>('GET', `/asset/user/link?realm=${REALM}`);
+  return links.map((l) => ({ userId: l.id.userId, assetId: l.id.assetId }));
 }
 
 export async function linkAsset(userId: string, assetId: string) {

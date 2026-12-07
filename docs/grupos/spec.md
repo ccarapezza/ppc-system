@@ -132,6 +132,7 @@ Datos, en una base nueva (`ppc_portal`) dentro del PostgreSQL que ya existe:
 | `groups` | Nombre, quién lo creó y cuándo |
 | `group_members` | Grupo, cuenta (id de Keycloak), rol, desde cuándo, quién invitó. Copia del nombre y el email, que se actualiza cuando la persona entra |
 | `group_boards` | Placa (id en OpenRemote, única) y grupo |
+| `revoked_links` | Accesos a cortar en OpenRemote (placa y cuenta) que todavía no se cumplieron |
 | `invitations` | Grupo, email, rol, hash del token, estado, quién y cuándo la creó, vencimiento, quién y cuándo la aceptó |
 
 ## 7. OpenRemote y Keycloak

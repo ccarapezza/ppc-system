@@ -13,6 +13,15 @@ PPC_HOME="${PPC_HOME:-/opt/ppc}"
 ENV_FILE="$PPC_HOME/.env"
 [ -f "$ENV_FILE" ] || { echo "falta $ENV_FILE (lo sube deploy.sh)" >&2; exit 1; }
 dc() { docker compose --env-file "$ENV_FILE" "$@"; }
+# Corre un .sql que crea un usuario con su clave (:'pw'). La clave va por la
+# entrada, no como argumento: así no queda a la vista en la lista de procesos
+# del VPS. printf es parte del shell, no un programa aparte.
+db_sql() {
+  {
+    printf '%s\n' "\\set pw '$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/''/g")'"
+    cat "$2"
+  } | dc exec -T postgresql psql -q -U postgres -v ON_ERROR_STOP=1
+}
 
 case "${1:-}" in
   up)
@@ -20,10 +29,13 @@ case "${1:-}" in
     # Sin atestaciones: llevan fecha, y una imagen "nueva" en cada build haría
     # reiniciar el broker (y cortar las placas) aunque nada haya cambiado
     BUILDX_NO_DEFAULT_ATTESTATIONS=1 dc build --pull
-    # hawkBit necesita su base antes de arrancar
+    # hawkBit y el portal necesitan su base antes de arrancar
     dc up -d --wait postgresql
     pw=$(sed -n 's/^HAWKBIT_DB_PASSWORD=//p' "$ENV_FILE")
-    dc exec -T postgresql psql -q -U postgres -v ON_ERROR_STOP=1 -v pw="$pw" < ../hawkbit/db.sql
+    db_sql "$pw" ../hawkbit/db.sql
+    pw=$(sed -n 's/^PORTAL_DB_PASSWORD=//p' "$ENV_FILE")
+    [ -n "$pw" ] || { echo "falta PORTAL_DB_PASSWORD en $ENV_FILE (lo agrega deploy.sh)" >&2; exit 1; }
+    db_sql "$pw" portal-db.sql
     dc up -d --remove-orphans
     # nginx relee su config sin cortar las descargas en curso
     dc exec -T ddi-proxy nginx -c /etc/nginx/ppc/nginx.conf -t -q && dc exec -T ddi-proxy nginx -c /etc/nginx/ppc/nginx.conf -s reload
