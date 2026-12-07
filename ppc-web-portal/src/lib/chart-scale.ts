@@ -67,6 +67,33 @@ export function niceAxis(
   return { min: axisMin, max: axisMax, step, ticks };
 }
 
+export interface Span {
+  from: number;
+  to: number;
+}
+
+// Lo que tiene que abarcar el eje de una tira: de la menor mínima a la mayor
+// máxima de sus series. Con `include`, también ese rango de referencia, así
+// se ve dónde cae la curva aunque no se salga de él. null si no hay lecturas.
+export function valueExtent(
+  series: readonly (readonly { min: number; max: number }[])[], include?: Span,
+): [number, number] | null {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const samples of series) {
+    for (const sample of samples) {
+      if (sample.min < min) min = sample.min;
+      if (sample.max > max) max = sample.max;
+    }
+  }
+  if (min > max) return null;
+  if (include) {
+    min = Math.min(min, include.from, include.to);
+    max = Math.max(max, include.from, include.to);
+  }
+  return [min, max];
+}
+
 // Decimales que hacen falta para escribir las marcas de ese eje (0,25 -> 2)
 export function axisDecimals(step: number): number {
   const text = String(Number(step.toPrecision(6)));

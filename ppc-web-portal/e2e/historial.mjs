@@ -105,6 +105,35 @@ async function show(page, name) {
   await sleep(150);
 }
 
+// El rango de referencia de una tira, leído contra su propio eje: entre qué
+// valores quedó dibujado, qué dicen sus límites y qué abarca el eje
+async function referenceOf(page, name) {
+  const drawn = await strip(page, name).locator('svg').evaluate((svg) => {
+    const number = (text) => Number(text.replace(',', '.'));
+    const ticks = [...svg.querySelectorAll('text')]
+      .filter((t) => t.getAttribute('text-anchor') === 'end' && t.getAttribute('dy') === '0.34em')
+      .map((t) => ({ value: number(t.textContent), y: Number(t.getAttribute('y')) }));
+    const rect = svg.querySelector('g[data-reference] rect');
+    if (!rect || ticks.length < 2) return null;
+    const first = ticks[0];
+    const last = ticks[ticks.length - 1];
+    const valueAt = (py) => first.value + ((py - first.y) * (last.value - first.value)) / (last.y - first.y);
+    const top = Number(rect.getAttribute('y'));
+    return {
+      to: valueAt(top),
+      from: valueAt(top + Number(rect.getAttribute('height'))),
+      limits: [...svg.querySelectorAll('g[data-reference] text')].map((t) => t.textContent).join(' '),
+      lines: svg.querySelectorAll('g[data-reference] line[stroke-dasharray]').length,
+      axis: [Math.min(first.value, last.value), Math.max(first.value, last.value)],
+      // El rango va detrás de la curva
+      behind: Boolean(svg.querySelector('g[data-reference] ~ path')),
+    };
+  });
+  const legend = strip(page, name).locator('[data-reference-legend]');
+  return { ...drawn, drawn: drawn !== null, legend: (await legend.count()) ? flat(await legend.innerText()) : '' };
+}
+const near = (a, b) => Math.abs(a - b) < 0.02;
+
 async function open(browser, base, world, viewport, mobile) {
   const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, locale: 'es-AR' });
   await world.install(context, base);
@@ -202,6 +231,16 @@ export default async function run({ browser, base, out }) {
     check('todavía no hay cursor', (await tags(page).count()) === 0);
     const stats = flat(await strip(page, 'Humedad').innerText());
     check('cada tira resume mínima, promedio y máxima', /mín \d+ prom \d+ máx \d+ %/.test(stats), stats.slice(0, 120));
+
+    // ── El rango aceptable del VPD ──
+    const reference = await referenceOf(page, 'VPD');
+    check('el VPD marca de fondo el rango aceptable, de 0,4 a 1,6 kPa',
+      reference.drawn && near(reference.from, 0.4) && near(reference.to, 1.6) && reference.behind, JSON.stringify(reference));
+    check('con sus dos límites marcados y escritos', reference.lines === 2 && reference.limits === '1,6 0,4', JSON.stringify(reference));
+    check('y lo explica debajo', reference.legend === 'Rango aceptable: de 0,4 a 1,6 kPa', reference.legend);
+    check('las otras tiras no llevan rango', (await page.locator('#detail-view svg g[data-reference]').count()) === 1 &&
+      (await page.locator('#detail-view [data-reference-legend]').count()) === 1);
+    await strip(page, 'VPD').screenshot({ path: `${out}/historial-celular-vpd.png` });
     await sleep(300);
     await page.screenshot({ path: `${out}/historial-celular.png` });
     await page.locator('.dialog-panel').evaluate((el) => el.scrollTo(0, 620));
@@ -329,6 +368,9 @@ export default async function run({ browser, base, out }) {
     check('sin riegos lo dice', await until(async () => /Sin riegos en este período/.test(await strip(page, 'Riego').innerText()), 10000));
     check('sin lecturas lo dice, en cada tira',
       (await page.locator('#detail-view svg text', { hasText: 'Sin lecturas en este período' }).count()) === 3);
+    check('y sin lecturas no dibuja el rango del VPD',
+      (await page.locator('#detail-view svg g[data-reference]').count()) === 0 &&
+      (await page.locator('#detail-view [data-reference-legend]').count()) === 0);
     check('los números quedan en cero', /Riegos 0 Por planta 0 mL En total 0 mL/.test(flat(await strip(page, 'Riego').innerText())),
       flat(await strip(page, 'Riego').innerText()).slice(0, 120));
     await page.screenshot({ path: `${out}/historial-celular-vacio.png` });
@@ -351,12 +393,26 @@ export default async function run({ browser, base, out }) {
     const deskPage = desk.page;
     // Con el firmware viejo no hay eventos: la nube simulada no devuelve riegos
     const sensorsOnly = oldSim.history;
-    oldWorld.history = (attribute, query) => (attribute === 'irrigation0Event' ? [] : sensorsOnly(attribute, query));
+    // Y el VPD de esta placa es parejo: nunca sale del rango aceptable
+    const calm = (v) => 1 + (v - 1.2) * 0.25;
+    oldWorld.history = (attribute, query) => {
+      if (attribute === 'irrigation0Event') return [];
+      const points = sensorsOnly(attribute, query);
+      return attribute === 'vpd' ? points.map((p) => ({ x: p.x, y: calm(p.y) })) : points;
+    };
     await signIn(deskPage, base, `${PLACA}&vista=historial`);
     await strip(deskPage, 'Temperatura').locator('svg path').first().waitFor({ timeout: 30000 });
     const riego = flat(await strip(deskPage, 'Riego').innerText());
     check('con firmware anterior al 1.5 explica por qué no hay riegos',
       riego === 'Riego Esta placa tiene el firmware 1.4.0, que no anota los riegos. El registro empieza con el 1.5.0.', riego);
+
+    // El eje del VPD abarca el rango aunque la curva quede adentro
+    const reference = await referenceOf(deskPage, 'VPD');
+    check('con un VPD parejo el eje igual abarca todo el rango aceptable',
+      reference.drawn && reference.axis[0] <= 0.4 && reference.axis[1] >= 1.6 && near(reference.from, 0.4) && near(reference.to, 1.6),
+      JSON.stringify(reference));
+    await show(deskPage, 'VPD');
+    await strip(deskPage, 'VPD').screenshot({ path: `${out}/historial-vpd-rango.png` });
 
     // Mouse: el cursor sigue al puntero y se va con él
     const window24 = lastWindow(oldSim.calls);
@@ -378,7 +434,7 @@ export default async function run({ browser, base, out }) {
     await deskPage.keyboard.press('ArrowLeft');
     const lastStart = Math.floor(now / bucket5) * bucket5;
     check('con las flechas se recorre el tiempo', await until(async () =>
-      (await readout(deskPage, 'VPD')) === `${fmt(2).format(MODEL.vpd(lastStart - bucket5))} kPa` && (await tags(deskPage).count()) === 3, 5000),
+      (await readout(deskPage, 'VPD')) === `${fmt(2).format(calm(MODEL.vpd(lastStart - bucket5)))} kPa` && (await tags(deskPage).count()) === 3, 5000),
     await readout(deskPage, 'VPD'));
     await deskPage.keyboard.press('Escape');
     check('Escape suelta el cursor sin cerrar la placa',

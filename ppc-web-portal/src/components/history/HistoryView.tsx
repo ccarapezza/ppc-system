@@ -9,6 +9,7 @@ import type { DeviceInfo } from '@/types/mqtt';
 import { useHistory } from '@/hooks/useHistory';
 import type { SensorKey } from '@/lib/history';
 import { recordsIrrigation, splitSegments, type RangeKey, type Sample } from '@/lib/history-core';
+import { VPD_ACCEPTABLE } from '@/lib/vpd';
 import type { CursorControls } from './ChartFrame';
 import { IrrigationList } from './IrrigationList';
 import { IrrigationTimeline } from './IrrigationTimeline';
@@ -19,6 +20,7 @@ import { bucketName, bucketTag } from './format';
 // Color de cada serie: sigue a lo que mide, no al orden en que aparece
 const COBALT = 'var(--color-cobalt)';
 const COPPER = 'var(--color-copper)';
+const VPD_REFERENCE = { ...VPD_ACCEPTABLE, label: 'Rango aceptable' };
 
 interface HistoryViewProps {
   assetId: string;
@@ -185,6 +187,7 @@ export function HistoryView({ assetId, info, rangeKey, onRange, reloadTick }: Hi
               <LineChart
                 title="VPD" unit="kPa" digits={2} series={vpdSeries}
                 window={win} range={range} axis={{ minSpan: 0.4, floor: 0 }} cursor={cursor}
+                reference={VPD_REFERENCE}
               />
             )}
           </div>

@@ -3,7 +3,7 @@
 // Tira de un sensor: una línea por serie con el promedio de cada tramo, y una
 // franja clara de la mínima a la máxima. La línea se corta donde no hay datos.
 import { useMemo, useState } from 'react';
-import { axisDecimals, bandPath, linePath, niceAxis, type Axis } from '@/lib/chart-scale';
+import { axisDecimals, bandPath, linePath, niceAxis, valueExtent, type Axis, type Span } from '@/lib/chart-scale';
 import {
   nearestSample, seriesStats, splitSegments,
   type RangeSpec, type Sample, type TimeWindow,
@@ -30,34 +30,37 @@ interface LineChartProps {
   range: RangeSpec;
   // Límites del eje: ver niceAxis
   axis?: { minSpan?: number; floor?: number; ceil?: number };
+  // Rango de referencia: se marca de fondo y el eje siempre lo abarca
+  reference?: Span & { label: string };
   height?: number;
   cursor: CursorControls;
 }
 
 const EMPTY_AXIS: Axis = { min: 0, max: 1, step: 1, ticks: [] };
+// Los límites de un rango se escriben sin ceros de más: 0,4 y no 0,40
+const plain = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 });
 
 export const Swatch = ({ color }: { color: string }) => (
   <span aria-hidden className="inline-block size-2.5 shrink-0 translate-y-px rounded-[2px]" style={{ background: color }} />
 );
 
-export function LineChart({ title, unit, digits, series, window, range, axis: axisOptions, height = 132, cursor }: LineChartProps) {
+export function LineChart({
+  title, unit, digits, series, window, range, axis: axisOptions, reference, height = 132, cursor,
+}: LineChartProps) {
   const [tableOpen, setTableOpen] = useState(false);
   const value = number(digits);
   const several = series.length > 1;
 
   const hasData = series.some((s) => s.samples.length > 0);
   const { minSpan, floor, ceil } = axisOptions ?? {};
+  const referenceFrom = reference?.from;
+  const referenceTo = reference?.to;
   const axis = useMemo(() => {
-    let min = Infinity;
-    let max = -Infinity;
-    for (const s of series) {
-      for (const sample of s.samples) {
-        if (sample.min < min) min = sample.min;
-        if (sample.max > max) max = sample.max;
-      }
-    }
-    return min <= max ? niceAxis(min, max, { count: 3, minSpan, floor, ceil }) : EMPTY_AXIS;
-  }, [series, minSpan, floor, ceil]);
+    const include = referenceFrom !== undefined && referenceTo !== undefined
+      ? { from: referenceFrom, to: referenceTo } : undefined;
+    const extent = valueExtent(series.map((s) => s.samples), include);
+    return extent ? niceAxis(extent[0], extent[1], { count: 3, minSpan, floor, ceil }) : EMPTY_AXIS;
+  }, [series, minSpan, floor, ceil, referenceFrom, referenceTo]);
   const axisFormat = number(axisDecimals(axis.step));
 
   const segments = useMemo(
@@ -104,8 +107,11 @@ export function LineChart({ title, unit, digits, series, window, range, axis: ax
           label={`${title}, ${range.label.toLowerCase()}`}
           empty={hasData ? undefined : 'Sin lecturas en este período'}
         >
-          {({ x, y }) => (
+          {({ x, y, left, right }) => (
             <>
+              {reference && hasData && (
+                <ReferenceBand reference={reference} y={y} left={left} right={right} />
+              )}
               {series.map((s, i) => segments[i].map((segment) => {
                 const upper = segment.map((p) => ({ x: x(p.t), y: y(p.max) }));
                 const lower = segment.map((p) => ({ x: x(p.t), y: y(p.min) }));
@@ -146,6 +152,15 @@ export function LineChart({ title, unit, digits, series, window, range, axis: ax
               </p>
             );
           })}
+          {reference && (
+            <p className="flex items-center gap-1.5" data-reference-legend>
+              <span aria-hidden className="inline-block h-2.5 w-4 shrink-0 border-y border-dashed border-ink/45 bg-ink/[0.06]" />
+              <span>
+                {reference.label}: de <b className="font-semibold tabular-nums text-ink">{plain.format(reference.from)}</b> a{' '}
+                <b className="font-semibold tabular-nums text-ink">{plain.format(reference.to)}</b> {unit}
+              </span>
+            </p>
+          )}
         </div>
       )}
 
@@ -158,6 +173,36 @@ export function LineChart({ title, unit, digits, series, window, range, axis: ax
         </details>
       )}
     </section>
+  );
+}
+
+// El rango de referencia, de fondo: gris, sin color, para que el color quede
+// para la serie. Los dos límites llevan su valor al borde derecho, por fuera
+// del rango (adentro es donde suele andar la curva).
+function ReferenceBand({ reference, y, left, right }: {
+  reference: Span; y: (value: number) => number; left: number; right: number;
+}) {
+  const top = y(reference.to);
+  const bottom = y(reference.from);
+  const limits = [
+    { value: reference.to, py: Math.round(top) + 0.5, dy: -4 },
+    { value: reference.from, py: Math.round(bottom) + 0.5, dy: 11 },
+  ];
+  return (
+    <g data-reference>
+      <rect x={left} y={top} width={right - left} height={Math.max(0, bottom - top)} className="fill-ink/[0.06]" />
+      {limits.map(({ value, py, dy }) => (
+        <g key={value}>
+          <line x1={left} x2={right} y1={py} y2={py} strokeDasharray="3 3" className="stroke-ink/45" />
+          <text
+            x={right - 3} y={py + dy} textAnchor="end"
+            className="fill-ink-soft stroke-paper [paint-order:stroke] [stroke-linejoin:round] [stroke-width:3px]"
+          >
+            {plain.format(value)}
+          </text>
+        </g>
+      ))}
+    </g>
   );
 }
 

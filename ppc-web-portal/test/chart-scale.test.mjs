@@ -2,7 +2,7 @@
 process.env.TZ = 'America/Argentina/Buenos_Aires';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { axisDecimals, bandPath, barPath, linePath, linear, niceAxis, timeTicks } from '../src/lib/chart-scale.ts';
+import { axisDecimals, bandPath, barPath, linePath, linear, niceAxis, timeTicks, valueExtent } from '../src/lib/chart-scale.ts';
 
 const HOUR = 3_600_000;
 
@@ -56,6 +56,23 @@ test('sin restos de coma flotante en las marcas', () => {
   assert.equal(axisDecimals(2.5), 1);
   assert.equal(axisDecimals(5), 0);
   assert.equal(axisDecimals(100), 0);
+});
+
+test('el eje abarca el rango de referencia aunque la curva no salga de él', () => {
+  const range = { from: 0.4, to: 1.6 };
+  const inside = valueExtent([[{ min: 0.9, max: 1.0 }, { min: 0.95, max: 1.1 }]], range);
+  assert.deepEqual(inside, [0.4, 1.6]);
+  const axis = niceAxis(inside[0], inside[1], { count: 3, minSpan: 0.4, floor: 0 });
+  assert.ok(axis.min <= 0.4 && axis.max >= 1.6);
+  assert.deepEqual(axis.ticks, [0, 0.5, 1, 1.5, 2]);
+  // Si la curva se sale, manda la curva
+  assert.deepEqual(valueExtent([[{ min: 0.2, max: 2.3 }]], range), [0.2, 2.3]);
+  assert.deepEqual(valueExtent([[{ min: 0.9, max: 1.9 }]], range), [0.4, 1.9]);
+  // Sin referencia, sólo los datos, entre todas las series
+  assert.deepEqual(valueExtent([[{ min: 21, max: 24 }], [], [{ min: 19.5, max: 22 }]]), [19.5, 24]);
+  // Sin lecturas no hay eje, ni siquiera con referencia
+  assert.equal(valueExtent([[], []], range), null);
+  assert.equal(valueExtent([]), null);
 });
 
 test('marcas del tiempo en 24 horas: horas redondas del reloj local', () => {
