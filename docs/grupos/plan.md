@@ -1,6 +1,6 @@
 # Plan: franja de VPD en el historial, y grupos e invitaciones
 
-Aprobado el 7/12/2026. Lo que resultó de cada etapa se anota en `informe.md` al cerrarla.
+Aprobado el 7/12/2026. Lo que resultó está en [informe.md](informe.md).
 
 ## Contexto
 
@@ -18,7 +18,7 @@ Alcance que elegiste: **todo en producción, por etapas**. Cada etapa se commite
 | Portal (`ppc-web-portal`) | Franja de VPD; servidor de grupos e invitaciones; pantallas nuevas. Cuatro despliegues |
 | PostgreSQL del VPS | Una base nueva, `ppc_portal`, con su usuario. Las de OpenRemote, Keycloak y hawkBit no se tocan |
 | OpenRemote | Sin cambios de configuración. Se usan los vínculos placa–cuenta que ya existen |
-| Keycloak | Etapa 4: correo del realm y «Olvidé mi contraseña» (`setup_keycloak.py`, sin reinicio) |
+| Keycloak | Etapa 4: correo del realm y «Olvidé mi contraseña» (`setup_keycloak.py`). Se pensó sin reinicio; la plantilla propia del correo pide uno, la primera vez |
 | Firmware, página de la placa, broker, hawkBit | Sin cambios |
 
 ## Etapa 0 — Franja de VPD en el historial
