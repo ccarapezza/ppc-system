@@ -28,10 +28,20 @@ export function secondsLeft(expiresAt: number | undefined, nowMs: number): numbe
 }
 
 // Adónde volver después de ingresar. Sólo páginas propias del portal: nunca
-// una dirección que venga de afuera.
+// una dirección que venga de afuera. La de la invitación va sola, sin nada
+// más: su token no viaja en la dirección (ver components/groups/InvitationView).
 export function sanitizeReturnTo(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  return /^\/devices(\?[^#\\\s]*)?$/.test(value) ? value : null;
+  return /^\/devices(\?[^#\\\s]*)?$/.test(value) || value === INVITATION_PATH ? value : null;
+}
+
+export const INVITATION_PATH = '/invitacion';
+
+// El token de una invitación, tal como llega después del # del link
+export function invitationToken(hash: unknown): string | null {
+  if (typeof hash !== 'string') return null;
+  const token = hash.replace(/^#/, '');
+  return /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
 }
 
 export const AUTO_REDIRECT_WINDOW_MS = 5 * 60 * 1000;

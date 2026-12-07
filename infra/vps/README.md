@@ -74,9 +74,15 @@ infra/vps/admin.sh             # sólo el túnel: consola hawkBit (server.sh con
 **Grupos del portal:** la base `ppc_portal` la crea `server.sh up` (`portal-db.sql`) y las tablas, el
 portal al arrancar. En sus registros (`server.sh logs portal`) dice, cada vez que arranca, cuántos
 grupos y placas hay y si los vínculos de OpenRemote coinciden con los grupos. `GROUPS_SYNC` en el
-`.env`: `report` agrega los vínculos que faltan y sólo informa los que sobran; `apply` además los borra.
-En los dos modos, a quien se quita de un grupo se le corta el acceso: el corte queda anotado en la base
-y se cumple aunque OpenRemote no responda en ese momento.
+`.env`: `apply` (lo que vale si no se pone nada) agrega los vínculos que faltan y borra los que sobran;
+`report` los que sobran sólo los informa. En los dos modos, a quien se quita de un grupo se le corta el
+acceso: el corte queda anotado en la base y se cumple aunque OpenRemote no responda en ese momento.
+
+**Invitaciones:** el portal todavía no manda correo. Quien invita copia el link que le muestra el portal
+y lo manda en un mensaje privado (los emails de las cuentas no están verificados: quien tenga el link
+podría entrar en lugar de la persona invitada). En la base queda la huella de cada link, no el link: no se puede recuperar,
+sólo emitir otro. Las invitaciones viejas se borran solas (las anuladas a la semana; las demás, a los
+dos meses de vencer).
 
 **Certificado de las placas:** vale 397 días. `deploy.sh` lo renueva solo si
 faltan menos de 30. Después: `server.sh certs` (el broker lo toma solo).

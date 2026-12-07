@@ -2,12 +2,16 @@
 
 import { useDevices } from '@/contexts/DeviceContext';
 import type { LinkResult } from '@/contexts/DeviceContext';
+import { useGroups } from '@/contexts/GroupContext';
+import type { Group } from '@/contexts/GroupContext';
 import { useSession } from '@/contexts/SessionContext';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Device, DeviceInfo, DeviceType } from '@/types/mqtt';
 import { DeviceDetail } from './DeviceDetail';
+import { GroupPanel } from './groups/GroupPanel';
+import { ROLE_LABEL, plural } from './groups/labels';
 import { LinkDialog } from './LinkDialog';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 
@@ -122,15 +126,18 @@ interface DeviceCardProps {
   device: Device;
   info?: DeviceInfo;
   isOwnDevice: boolean;
+  // El grupo de la placa, si se sabe. Desvincular es cosa de sus dueños.
+  group?: Group;
   onUnlink: (deviceId: string) => Promise<LinkResult>;
   onUnlinkFailed: (message: string) => void;
   onOpen: (device: Device) => void;
 }
 
-const DeviceCard: React.FC<DeviceCardProps> = ({ device, info, isOwnDevice, onUnlink, onUnlinkFailed, onOpen }) => {
+const DeviceCard: React.FC<DeviceCardProps> = ({ device, info, isOwnDevice, group, onUnlink, onUnlinkFailed, onOpen }) => {
   const [isUnlinking, setIsUnlinking] = useState(false);
   const [confirmingUnlink, setConfirmingUnlink] = useState(false);
-  const canUnlink = device.linked && isOwnDevice;
+  const canUnlink = device.linked && isOwnDevice && (!group || group.role === 'owner');
+  const shared = group !== undefined && group.members > 1;
 
   const handleUnlink = async () => {
     setConfirmingUnlink(false);
@@ -192,10 +199,17 @@ const DeviceCard: React.FC<DeviceCardProps> = ({ device, info, isOwnDevice, onUn
         onConfirm={handleUnlink}
         onCancel={() => setConfirmingUnlink(false)}
       >
-        <p>
-          <b className="font-semibold">{device.device_name}</b> deja de estar en tu cuenta. La placa sigue
-          funcionando; para volver a verla acá vas a necesitar su código de vinculación.
-        </p>
+        {shared ? (
+          <p>
+            <b className="font-semibold">{device.device_name}</b> sale de «{group.name}»: deja de verla todo el grupo.
+            La placa sigue funcionando; para volver a verla hace falta su código de vinculación.
+          </p>
+        ) : (
+          <p>
+            <b className="font-semibold">{device.device_name}</b> deja de estar en tu cuenta. La placa sigue
+            funcionando; para volver a verla acá vas a necesitar su código de vinculación.
+          </p>
+        )}
       </ConfirmDialog>
     </article>
   );
@@ -255,11 +269,17 @@ export const DeviceManager: React.FC = () => {
   const { status, user } = useSession();
   const userId = user?.sub;
   const { devices, deviceInfos, isConnected, error, unlinkDevice } = useDevices();
+  const { groups, loaded: groupsLoaded } = useGroups();
   // La placa abierta va en la dirección (?placa=<id>): se puede volver a ella
   // después de ingresar de nuevo, y el botón «atrás» del celular la cierra.
   // Se guarda el id y no el objeto, para mostrar siempre los datos más nuevos.
-  const selectedDeviceId = useSearchParams().get('placa');
+  const searchParams = useSearchParams();
+  const selectedDeviceId = searchParams.get('placa');
   const selectedDevice = devices.find((d) => d.device_id === selectedDeviceId) ?? null;
+  // Lo mismo con el grupo abierto (?grupo=<id>)
+  const selectedGroupId = searchParams.get('grupo');
+  const selectedGroup = groups.find((g) => g.id === selectedGroupId) ?? null;
+  const [inviting, setInviting] = useState(false);
   const [showLinkDialog, setShowLinkDialog] = useState(false);
   const [notice, setNotice] = useState<{ text: string; failed?: boolean } | null>(null);
 
@@ -282,6 +302,30 @@ export const DeviceManager: React.FC = () => {
     if (openedHere.current) window.history.back();
     else window.history.replaceState(null, '', '/devices');
   }, []);
+
+  const groupOpenedHere = useRef(false);
+  useEffect(() => {
+    if (!selectedGroupId) groupOpenedHere.current = false;
+  }, [selectedGroupId]);
+  const openGroup = useCallback((groupId: string, invite = false) => {
+    setInviting(invite);
+    const url = `/devices?grupo=${encodeURIComponent(groupId)}`;
+    // De un grupo a otro (uno recién creado) se reemplaza: «atrás» cierra el panel
+    if (new URLSearchParams(window.location.search).has('grupo')) window.history.replaceState(null, '', url);
+    else {
+      groupOpenedHere.current = true;
+      window.history.pushState(null, '', url);
+    }
+  }, []);
+  const closeGroup = useCallback(() => {
+    if (groupOpenedHere.current) window.history.back();
+    else window.history.replaceState(null, '', '/devices');
+  }, []);
+  // La dirección nombra un grupo que no es de esta cuenta (o ya no lo es)
+  useEffect(() => {
+    if (selectedGroupId && groupsLoaded && !selectedGroup) window.history.replaceState(null, '', '/devices');
+  }, [selectedGroupId, groupsLoaded, selectedGroup]);
+  const showNotice = useCallback((text: string, failed?: boolean) => setNotice({ text, failed }), []);
 
   const closeLinkDialog = useCallback(() => setShowLinkDialog(false), []);
   const handleLinked = useCallback((name?: string) => {
@@ -310,6 +354,27 @@ export const DeviceManager: React.FC = () => {
   const loaded = isConnected || !!error;
   const online = devices.filter((d) => d.is_online).length;
 
+  // Las placas, por grupo. Mientras hay un solo grupo y una sola persona, la
+  // lista se ve sin encabezados, como siempre.
+  const groupOf = new Map<string, Group>();
+  for (const group of groups) for (const assetId of group.boards) groupOf.set(assetId, group);
+  const inGroup = (group: Group) => devices.filter((d) => d.asset_id !== undefined && groupOf.get(d.asset_id) === group);
+  const loose = devices.filter((d) => d.asset_id === undefined || !groupOf.has(d.asset_id));
+  const only = groups.length === 1 ? groups[0] : null;
+  const grouped = groups.length > 1 || (only !== null && (only.members > 1 || only.role !== 'owner'));
+  const card = (device: Device) => (
+    <DeviceCard
+      key={device.device_id}
+      device={device}
+      info={deviceInfos.get(device.device_id)}
+      isOwnDevice={device.user_id === userId}
+      group={device.asset_id ? groupOf.get(device.asset_id) : undefined}
+      onUnlink={unlinkDevice}
+      onUnlinkFailed={handleUnlinkFailed}
+      onOpen={openDetail}
+    />
+  );
+
   return (
     <div className="mx-auto max-w-[1240px] px-4 py-10 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
@@ -329,10 +394,17 @@ export const DeviceManager: React.FC = () => {
             )}
           </p>
         </div>
-        {devices.length > 0 && (
-          <button onClick={() => setShowLinkDialog(true)} className="btn btn-primary">
-            <span aria-hidden className="text-lg leading-none">+</span> Vincular placa
-          </button>
+        {(devices.length > 0 || grouped) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {!grouped && only && only.role === 'owner' && only.boards.length > 0 && (
+              <button onClick={() => openGroup(only.id, true)} className="btn btn-secondary">
+                Invitar
+              </button>
+            )}
+            <button onClick={() => setShowLinkDialog(true)} className="btn btn-primary">
+              <span aria-hidden className="text-lg leading-none">+</span> Vincular placa
+            </button>
+          </div>
         )}
       </div>
 
@@ -349,22 +421,65 @@ export const DeviceManager: React.FC = () => {
             <CardSkeleton />
             <CardSkeleton />
           </div>
+        ) : grouped ? (
+          <div className="space-y-10">
+            {groups.map((group) => {
+              const mine = inGroup(group);
+              return (
+                <section key={group.id} aria-labelledby={`grupo-${group.id}`}>
+                  <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-line pb-3">
+                    <div className="min-w-0">
+                      <h2 id={`grupo-${group.id}`} className="display truncate text-[22px]">{group.name}</h2>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[14px] text-ink-soft">
+                        <span>{plural(group.members, 'persona', 'personas')}</span>
+                        <span aria-hidden>·</span>
+                        <span>{plural(group.boards.length, 'placa', 'placas')}</span>
+                        {group.role === 'member' && (
+                          <span className="rounded border border-line px-1.5 py-px text-[12px] font-medium">
+                            {ROLE_LABEL.member}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {group.role === 'owner' && group.boards.length > 0 && (
+                        <button
+                          onClick={() => openGroup(group.id, true)}
+                          aria-label={`Invitar a ${group.name}`}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Invitar
+                        </button>
+                      )}
+                      <button
+                        onClick={() => openGroup(group.id)}
+                        aria-label={`Ver el grupo ${group.name}`}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        Ver grupo
+                      </button>
+                    </div>
+                  </div>
+                  {mine.length > 0 ? (
+                    <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">{mine.map(card)}</div>
+                  ) : (
+                    <p className="mt-4 text-[15px] leading-relaxed text-ink-soft">
+                      {group.boards.length > 0
+                        ? 'Las placas de este grupo todavía no se pudieron leer de la nube.'
+                        : group.role === 'owner'
+                          ? 'Este grupo todavía no tiene placas. Vinculá una con su código o mové una desde otro grupo.'
+                          : 'Este grupo todavía no tiene placas.'}
+                    </p>
+                  )}
+                </section>
+              );
+            })}
+            {loose.length > 0 && <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">{loose.map(card)}</div>}
+          </div>
         ) : devices.length === 0 ? (
           <EmptyState onLink={() => setShowLinkDialog(true)} />
         ) : (
-          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-            {devices.map((device) => (
-              <DeviceCard
-                key={device.device_id}
-                device={device}
-                info={deviceInfos.get(device.device_id)}
-                isOwnDevice={device.user_id === userId}
-                onUnlink={unlinkDevice}
-                onUnlinkFailed={handleUnlinkFailed}
-                onOpen={openDetail}
-              />
-            ))}
-          </div>
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">{devices.map(card)}</div>
         )}
       </div>
 
@@ -372,10 +487,20 @@ export const DeviceManager: React.FC = () => {
 
       {selectedDevice && <DeviceDetail device={selectedDevice} onClose={closeDetail} />}
 
+      {selectedGroup && !selectedDevice && (
+        <GroupPanel
+          group={selectedGroup}
+          focusInvite={inviting}
+          onClose={closeGroup}
+          onOpenGroup={openGroup}
+          onNotice={showNotice}
+        />
+      )}
+
       {notice && (
         <div
           role={notice.failed ? 'alert' : 'status'}
-          className="toast fixed inset-x-0 bottom-6 z-50 mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-3 rounded-xl bg-ink px-4 py-3 text-[15px] text-white shadow-lg"
+          className="toast fixed inset-x-0 bottom-6 z-[60] mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-3 rounded-xl bg-ink px-4 py-3 text-[15px] text-white shadow-lg"
         >
           <span
             className={`flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] ${notice.failed ? 'bg-danger' : 'bg-online'}`}

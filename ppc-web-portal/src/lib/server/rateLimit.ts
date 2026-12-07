@@ -2,6 +2,7 @@
 // pueda adivinar un código por fuerza bruta (el código tiene 30 bits y rota
 // cada 5 minutos). Se cuenta por cuenta, por dirección de red y en total: el
 // registro es abierto, así que una sola persona puede tener muchas cuentas.
+// Y un tope de pedidos por cuenta o por red para lo que no pide sesión (allowRequest).
 // En memoria: alcanza con un solo proceso.
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_PER_ACCOUNT = 5;
@@ -56,11 +57,42 @@ export function startAttempt(userId: string, address: string | null, now: number
   };
 }
 
-// Dirección de quien hace el pedido, según el túnel de Cloudflare (o el proxy
-// que haya adelante). null si no viene: ahí sólo corren los otros dos límites.
+// Un tope de pedidos por clave (una cuenta o una red) dentro de `scope`: cuenta
+// el pedido y devuelve si todavía entra. Mismo período que arriba. Sin clave
+// no hay a quién contarle, y pasa.
+// No lleva un tope en total: lo agotaría cualquiera, y dejaría a todos afuera.
+export function allowRequest(scope: string, key: string | null, max: number, now: number = Date.now()): boolean {
+  if (!key) return true;
+  sinceSweep += 1;
+  if (sinceSweep >= SWEEP_EVERY) sweep(now);
+  const name = `${scope}:${key}`;
+  const list = recent(name, now);
+  if (list.length >= max) return false;
+  failures.set(name, [...list, now]);
+  return true;
+}
+
+// La red de una dirección: en IPv6, sus primeros 64 bits. Quien tiene una
+// conexión IPv6 dispone de todas las direcciones de su /64, así que contar por
+// dirección sería no contar.
+export function networkOf(address: string): string {
+  const text = address.trim().toLowerCase();
+  if (!text.includes(':')) return text;
+  // Una IPv4 escrita como IPv6
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text);
+  if (mapped) return mapped[1];
+  const [head, tail] = text.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
+// Red de quien hace el pedido, según el túnel de Cloudflare (o el proxy que
+// haya adelante). null si no viene: ahí sólo corren los otros límites.
 export function clientAddress(request: Request): string | null {
   const direct = request.headers.get('cf-connecting-ip')?.trim();
-  if (direct) return direct.slice(0, 64);
+  if (direct) return networkOf(direct.slice(0, 64));
   const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  return forwarded ? forwarded.slice(0, 64) : null;
+  return forwarded ? networkOf(forwarded.slice(0, 64)) : null;
 }

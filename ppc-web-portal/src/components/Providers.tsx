@@ -8,12 +8,15 @@
 import { ReactNode } from 'react';
 import { SessionProvider } from '@/contexts/SessionContext';
 import { DeviceProvider } from '@/contexts/DeviceContext';
+import { GroupProvider } from '@/contexts/GroupContext';
 import { SessionGate } from '@/components/SessionGate';
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <SessionProvider>
-      <DeviceProvider>{children}</DeviceProvider>
+      <DeviceProvider>
+        <GroupProvider>{children}</GroupProvider>
+      </DeviceProvider>
       <SessionGate />
     </SessionProvider>
   );

@@ -3,10 +3,14 @@
 // parámetro, así se prueba contra una base de verdad y un OpenRemote simulado.
 import type { Db, Queryable } from '../db.ts';
 import { GroupError, notFound, ownersOnly } from './errors.ts';
-import { LIMITS, can, canChangeRole, canLeave, cleanName, defaultGroupName, displayName, isRole, isUuid } from './rules.ts';
+import {
+  INVITABLE_ROLES, LIMITS, can, canChangeRole, canLeave, cleanName, defaultGroupName, displayName, isRole, isUuid, sameEmail,
+  typedEmail,
+} from './rules.ts';
 import type { Role } from './rules.ts';
 import * as store from './store.ts';
-import type { GroupSummaryRow, MemberRow } from './store.ts';
+import type { GroupSummaryRow, InvitationRow, MemberRow } from './store.ts';
+import { hashToken, isToken, newToken } from './tokens.ts';
 import { diffBoard, groupLinks, isRejection, mergeDiffs, removable, samePair } from './sync.ts';
 import type { Diff, LinkerPort, Pair, SyncMode } from './sync.ts';
 
@@ -18,10 +22,28 @@ export interface Person {
   givenName: string;
 }
 
+// El correo de una invitación. Lo manda quien implemente este puerto (SMTP);
+// sin él las invitaciones se crean igual y quien invita copia el link.
+export interface InvitationMail {
+  to: string;
+  token: string;
+  group: string;
+  role: Role;
+  // Nombre y email de quien invita: responder el correo le escribe a esa persona
+  invitedBy: string;
+  replyTo: string;
+  expiresAt: Date;
+}
+
+export interface MailPort {
+  sendInvitation(mail: InvitationMail): Promise<void>;
+}
+
 export interface GroupDeps {
   db: Db;
   linker: LinkerPort;
   mode: SyncMode;
+  mail?: MailPort;
   log?: (line: string) => void;
 }
 
@@ -43,6 +65,47 @@ export interface MemberView {
   // Sólo para los dueños
   email?: string;
 }
+
+export interface InvitationView {
+  id: string;
+  email: string;
+  role: Role;
+  invitedBy: string;
+  createdAt: string;
+  expiresAt: string;
+  expired: boolean;
+}
+
+// off: el portal no tiene correo configurado. failed: no se pudo mandar.
+export type MailResult = 'off' | 'sent' | 'failed';
+
+// Una invitación recién emitida. El token sale sólo acá: después no se puede
+// volver a pedir, porque el portal no lo guarda.
+export interface IssuedInvitation {
+  invitation: InvitationView;
+  token: string;
+  mail: MailResult;
+}
+
+// Lo que ve quien abre el link de una invitación
+export type InvitationLookup =
+  // No existe, se anuló, o quien invitó ya no puede invitar
+  | { state: 'gone' }
+  | {
+    state: 'pending';
+    group: string;
+    role: Role;
+    invitedBy: string;
+    email: string;
+    expiresAt: string;
+    // La cuenta con la que se entró es la invitada (null sin sesión)
+    yours: boolean | null;
+    // Esa cuenta ya está en el grupo
+    member: boolean;
+  }
+  | { state: 'expired'; invitedBy: string; expiredAt: string }
+  // `group` sólo para quien la usó
+  | { state: 'accepted'; yours: boolean; group?: string };
 
 export interface SyncResult {
   added: Pair[];
@@ -72,11 +135,26 @@ export type ImportResult =
   | { status: 'conflict'; shared: string[] };
 
 const IMPORT_LOCK = 770_412_002;
+// Cuánto se siguen viendo en el grupo las invitaciones vencidas
+const SHOW_EXPIRED_DAYS = 30;
+// Cuándo se borran las invitaciones viejas: las anuladas y las demás (después de vencer)
+const PURGE_REVOKED_DAYS = 7;
+const PURGE_EXPIRED_DAYS = 60;
 // Cada cuánto se vuelve a comparar un grupo con OpenRemote cuando alguien entra
 const STALE_MINUTES = 10;
 
 const view = (row: GroupSummaryRow): GroupView => ({
   id: row.id, name: row.name, role: row.role, members: row.members, boards: row.boards,
+});
+
+const invitationView = (row: InvitationRow): InvitationView => ({
+  id: row.id,
+  email: row.email,
+  role: row.role,
+  invitedBy: row.created_by_name,
+  createdAt: row.created_at.toISOString(),
+  expiresAt: row.expires_at.toISOString(),
+  expired: row.expired,
 });
 
 // Nombre de la persona como lo ven los demás del grupo
@@ -88,6 +166,11 @@ const lastOwner = () => new GroupError(409, 'last_owner', 'El grupo tiene que te
 const brief = (err: unknown) => String(err instanceof Error ? err.message : err).slice(0, 160);
 // OpenRemote contestó, pero no aceptó vincular a quien lo pide
 const cloudRefused = () => Object.assign(new Error('OpenRemote no aceptó el vínculo'), { cloud: true });
+const invitationGone = () => new GroupError(404, 'invitation_gone', 'Esta invitación no existe o ya no sirve.');
+const noInvitation = () => new GroupError(404, 'no_invitation', 'Esa invitación ya no está pendiente.');
+const invitationUsed = () => new GroupError(409, 'invitation_used', 'Esta invitación ya se usó.');
+const invitationExpired = () => new GroupError(410, 'invitation_expired', 'Esta invitación venció. Pedile a quien te invitó que te mande otra.');
+const otherAccount = () => new GroupError(403, 'other_account', 'Esta invitación es para otro email. Entrá con esa cuenta para unirte.');
 const badName = () => new GroupError(400, 'bad_name', `El nombre tiene que tener entre 1 y ${LIMITS.nameLength} letras, y no puede llevar links.`);
 
 export type GroupService = ReturnType<typeof createGroupService>;
@@ -422,6 +505,8 @@ export function createGroupService(deps: GroupDeps) {
       if (!target) throw new GroupError(404, 'no_member', 'Esa persona no está en el grupo.');
       if (!canChangeRole(target.role, role, await store.ownersCount(tx, groupId))) throw lastOwner();
       await store.setRole(tx, groupId, userId, role);
+      // Quien deja de ser dueño deja de invitar: sus invitaciones en pie caen con el rol
+      if (role !== 'owner') await store.revokeInvitationsBy(tx, groupId, userId);
     });
   }
 
@@ -436,6 +521,7 @@ export function createGroupService(deps: GroupDeps) {
       if (!target) throw new GroupError(404, 'no_member', 'Esa persona no está en el grupo.');
       if (!canLeave(target.role, await store.ownersCount(tx, groupId))) throw lastOwner();
       await store.deleteMember(tx, groupId, userId);
+      await store.revokeInvitationsBy(tx, groupId, userId);
       // El corte queda anotado junto con la baja: si OpenRemote no responde
       // ahora, se hace igual cuando vuelva
       await store.revokeLinks(tx, (await store.boardsOf(tx, groupId)).map((assetId) => ({ userId, assetId })));
@@ -444,6 +530,201 @@ export function createGroupService(deps: GroupDeps) {
     // Deja de ver las placas de verdad: OpenRemote le niega el acceso
     await reconcileLater(groupId);
   }
+
+  // ── Invitaciones ──────────────────────────────────────────────────────────
+
+  async function listInvitations(person: Person, rawGroupId: string): Promise<{ invitations: InvitationView[]; mail: boolean }> {
+    const groupId = groupIdOrFail(rawGroupId);
+    await ownerOrFail(db, groupId, person.sub);
+    const rows = await store.pendingInvitations(db, groupId, SHOW_EXPIRED_DAYS);
+    return { invitations: rows.map(invitationView), mail: Boolean(deps.mail) };
+  }
+
+  // Emite un link para ese email, dentro de una transacción que ya tomó el
+  // grupo (y el turno de quien invita). La que hubiera en pie para el mismo
+  // email queda anulada: sirve sólo el link más nuevo.
+  async function issue(tx: Queryable, person: Person, groupId: string, email: string, role: Role): Promise<{ row: InvitationRow; token: string }> {
+    if ((await store.boardsOf(tx, groupId)).length === 0) {
+      throw new GroupError(409, 'no_boards', 'Para invitar, el grupo tiene que tener al menos una placa.');
+    }
+    if (sameEmail(person.email, email) || (await store.memberHasEmail(tx, groupId, email))) {
+      throw new GroupError(409, 'already_member', 'Esa persona ya está en el grupo.');
+    }
+    if ((await store.membersCount(tx, groupId)) >= LIMITS.members) {
+      throw new GroupError(409, 'group_full', `Un grupo puede tener hasta ${LIMITS.members} personas.`);
+    }
+    if ((await store.invitationsLastHour(tx, person.sub)) >= LIMITS.invitationsPerHour) {
+      throw new GroupError(429, 'too_many_invitations', `Se pueden mandar hasta ${LIMITS.invitationsPerHour} invitaciones por hora. Probá de nuevo más tarde.`);
+    }
+    if ((await store.groupInvitationsLastHour(tx, groupId)) >= LIMITS.groupInvitationsPerHour) {
+      throw new GroupError(429, 'too_many_invitations', `De un grupo salen hasta ${LIMITS.groupInvitationsPerHour} invitaciones por hora. Probá de nuevo más tarde.`);
+    }
+    await store.revokeInvitationsTo(tx, groupId, email);
+    if ((await store.liveInvitationsCount(tx, groupId)) >= LIMITS.pendingInvitations) {
+      throw new GroupError(409, 'too_many_pending', `Un grupo puede tener hasta ${LIMITS.pendingInvitations} invitaciones pendientes. Anulá alguna para mandar otra.`);
+    }
+    const token = newToken();
+    const row = await store.insertInvitation(tx, {
+      groupId, email, role, tokenHash: hashToken(token), createdBy: person.sub, createdByName: memberName(person),
+      days: LIMITS.invitationDays,
+    });
+    await store.logInvitation(tx, person.sub, groupId);
+    return { row, token };
+  }
+
+  // Manda el correo, si el portal tiene con qué. Que falle no deshace la
+  // invitación: quien invita tiene el link para mandarlo por otro lado.
+  async function deliver(person: Person, group: string, row: InvitationRow, token: string): Promise<IssuedInvitation> {
+    let mail: MailResult = 'off';
+    if (deps.mail) {
+      try {
+        await deps.mail.sendInvitation({
+          to: row.email, token, group, role: row.role, invitedBy: row.created_by_name, replyTo: person.email, expiresAt: row.expires_at,
+        });
+        mail = 'sent';
+      } catch (err) {
+        mail = 'failed';
+        log(`no se pudo mandar el correo de la invitación ${row.id}: ${brief(err)}`);
+      }
+    }
+    return { invitation: invitationView(row), token, mail };
+  }
+
+  async function invite(person: Person, rawGroupId: string, rawEmail: unknown, rawRole: unknown): Promise<IssuedInvitation> {
+    const groupId = groupIdOrFail(rawGroupId);
+    const email = typedEmail(rawEmail);
+    if (!email) throw new GroupError(400, 'bad_email', 'Revisá el email: no parece una dirección válida.');
+    if (!isRole(rawRole)) throw new GroupError(400, 'bad_role', 'El rol tiene que ser dueño o miembro.');
+    if (!INVITABLE_ROLES.includes(rawRole)) {
+      throw new GroupError(400, 'owner_by_invitation', 'Se invita como miembro. Cuando la persona ya esté en el grupo, la podés pasar a dueño.');
+    }
+    const issued = await db.transaction(async (tx) => {
+      await ownerOrFail(tx, groupId, person.sub);
+      await store.lockInviter(tx, person.sub);
+      await enterAsOwner(tx, groupId, person.sub);
+      const group = await store.getGroup(tx, groupId);
+      return { ...(await issue(tx, person, groupId, email, rawRole)), group: group?.name ?? '' };
+    });
+    return deliver(person, issued.group, issued.row, issued.token);
+  }
+
+  // Otro link para la misma persona (el anterior deja de servir), también si
+  // la invitación ya venció
+  async function resendInvitation(person: Person, rawGroupId: string, invitationId: string): Promise<IssuedInvitation> {
+    const groupId = groupIdOrFail(rawGroupId);
+    if (!isUuid(invitationId)) throw noInvitation();
+    const issued = await db.transaction(async (tx) => {
+      await ownerOrFail(tx, groupId, person.sub);
+      await store.lockInviter(tx, person.sub);
+      await enterAsOwner(tx, groupId, person.sub);
+      const previous = await store.invitationOf(tx, groupId, invitationId.toLowerCase(), true);
+      if (!previous || previous.status !== 'pending') throw noInvitation();
+      const group = await store.getGroup(tx, groupId);
+      return { ...(await issue(tx, person, groupId, previous.email, previous.role)), group: group?.name ?? '' };
+    });
+    return deliver(person, issued.group, issued.row, issued.token);
+  }
+
+  async function revokeInvitation(person: Person, rawGroupId: string, invitationId: string): Promise<void> {
+    const groupId = groupIdOrFail(rawGroupId);
+    if (!isUuid(invitationId)) throw noInvitation();
+    await db.transaction(async (tx) => {
+      await enterAsOwner(tx, groupId, person.sub);
+      const invitation = await store.invitationOf(tx, groupId, invitationId.toLowerCase(), true);
+      if (!invitation || !(await store.revokeInvitation(tx, invitation.id))) throw noInvitation();
+    });
+  }
+
+  // Quien invitó tiene que seguir siendo dueño: si no, la invitación no vale
+  async function inviterStillOwner(q: Queryable, invitation: InvitationRow): Promise<boolean> {
+    return (await store.membership(q, invitation.group_id, invitation.created_by))?.role === 'owner';
+  }
+
+  // Lo que se muestra al abrir el link. No cambia nada: abrir no es aceptar.
+  // `person` es la cuenta con la que se entró, si hay sesión.
+  async function lookupInvitation(token: unknown, person: Person | null): Promise<InvitationLookup> {
+    if (!isToken(token)) return { state: 'gone' };
+    const invitation = await store.invitationByHash(db, hashToken(token));
+    if (!invitation || invitation.status === 'revoked') return { state: 'gone' };
+    const group = await store.getGroup(db, invitation.group_id);
+    if (!group) return { state: 'gone' };
+    if (invitation.status === 'accepted') {
+      // «Ya sos parte» sólo si la usó esta cuenta y sigue en el grupo
+      const yours = person !== null && invitation.accepted_by === person.sub
+        && (await store.membership(db, invitation.group_id, person.sub)) !== null;
+      return { state: 'accepted', yours, ...(yours ? { group: group.name } : {}) };
+    }
+    if (!(await inviterStillOwner(db, invitation))) return { state: 'gone' };
+    if (invitation.expired) {
+      return { state: 'expired', invitedBy: invitation.created_by_name, expiredAt: invitation.expires_at.toISOString() };
+    }
+    return {
+      state: 'pending',
+      group: group.name,
+      role: invitation.role,
+      invitedBy: invitation.created_by_name,
+      email: invitation.email,
+      expiresAt: invitation.expires_at.toISOString(),
+      yours: person ? sameEmail(person.email, invitation.email) : null,
+      member: person ? (await store.membership(db, invitation.group_id, person.sub)) !== null : false,
+    };
+  }
+
+  // Unirse al grupo con el link. Sirve una vez, y sólo a la cuenta que tiene
+  // el email invitado. Dos intentos a la vez dejan a una sola persona unida:
+  // el segundo espera a que termine el primero y encuentra la invitación usada.
+  async function acceptInvitation(person: Person, token: unknown): Promise<{ groupId: string; group: string; role: Role; already: boolean }> {
+    if (!isToken(token)) throw invitationGone();
+    const tokenHash = hashToken(token);
+    const found = await store.invitationByHash(db, tokenHash);
+    if (!found) throw invitationGone();
+    const groupId = found.group_id;
+    // Lo que ya se sabe sin tomar el grupo: quien tiene un link que no es
+    // para su cuenta (o uno anulado, usado o vencido) no hace esperar a nadie.
+    // Adentro se vuelve a mirar todo, con el grupo y la invitación tomados.
+    if (found.status === 'revoked') throw invitationGone();
+    if (found.status === 'accepted' && found.accepted_by !== person.sub) throw invitationUsed();
+    if (found.status === 'pending') {
+      if (!(await inviterStillOwner(db, found))) throw invitationGone();
+      if (found.expired) throw invitationExpired();
+      if (!sameEmail(person.email, found.email)) throw otherAccount();
+    }
+
+    const joined = await db.transaction(async (tx) => {
+      const group = await store.lockGroup(tx, groupId);
+      const invitation = await store.invitationByHash(tx, tokenHash, true);
+      if (!group || !invitation || invitation.status === 'revoked') throw invitationGone();
+      const mine = await store.membership(tx, groupId, person.sub);
+      if (invitation.status === 'accepted') {
+        if (invitation.accepted_by === person.sub && mine) return { group: group.name, role: mine.role, already: true };
+        throw invitationUsed();
+      }
+      if (!(await inviterStillOwner(tx, invitation))) throw invitationGone();
+      if (invitation.expired) throw invitationExpired();
+      if (!sameEmail(person.email, invitation.email)) throw otherAccount();
+      if (mine) {
+        // Ya estaba (se sumó por otro lado): la invitación queda usada y nada más
+        await store.markAccepted(tx, invitation.id, person.sub);
+        return { group: group.name, role: mine.role, already: true };
+      }
+      if ((await store.membersCount(tx, groupId)) >= LIMITS.members) {
+        throw new GroupError(409, 'group_full', `El grupo ya tiene ${LIMITS.members} personas, que es el máximo.`);
+      }
+      await store.insertMember(tx, {
+        groupId, userId: person.sub, role: invitation.role, invitedBy: invitation.created_by,
+        name: memberName(person), email: person.email,
+      });
+      await store.markAccepted(tx, invitation.id, person.sub);
+      await store.touchLinks(tx, groupId);
+      return { group: group.name, role: invitation.role, already: false };
+    });
+    // Los vínculos en OpenRemote: si no responde ahora, la persona ya está en
+    // el grupo y ve las placas cuando vuelva
+    if (!joined.already) await reconcileLater(groupId);
+    return { groupId, ...joined };
+  }
+
+  const purgeInvitations = () => store.purgeInvitations(db, PURGE_REVOKED_DAYS, PURGE_EXPIRED_DAYS);
 
   // ── Placas ────────────────────────────────────────────────────────────────
 
@@ -596,6 +877,7 @@ export function createGroupService(deps: GroupDeps) {
   return {
     listGroups, createGroup, renameGroup, deleteGroup,
     listMembers, setMemberRole, removeMember,
+    listInvitations, invite, resendInvitation, revokeInvitation, lookupInvitation, acceptInvitation, purgeInvitations,
     linkBoard, unlinkBoard, moveBoard,
     reconcile, reconcilePending, audit, importLinks,
   };

@@ -41,7 +41,9 @@ export async function requireUser(request: Request): Promise<AuthUser> {
   }
   return {
     sub: payload.sub,
-    email: text(payload.email).trim(),
+    // Tal cual viene: recortarlo haría pasar por igual a otra dirección un email
+    // con un espacio raro adelante, que para Keycloak es otra cuenta
+    email: text(payload.email),
     name: text(payload.name).trim(),
     givenName: text(payload.given_name).trim(),
   };

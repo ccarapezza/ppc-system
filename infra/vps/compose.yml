@@ -194,9 +194,11 @@ services:
       # Base propia del portal (grupos): la crea server.sh con portal-db.sql y
       # las tablas las arma el portal al arrancar
       DATABASE_URL: postgres://ppc_portal:${PORTAL_DB_PASSWORD:?falta PORTAL_DB_PASSWORD}@postgresql:5432/ppc_portal
-      # Vínculos de OpenRemote derivados de los grupos. report: agrega los que
-      # faltan y sólo informa los que sobran. apply: además los borra.
-      GROUPS_SYNC: ${GROUPS_SYNC:-report}
+      # Vínculos de OpenRemote derivados de los grupos. apply: agrega los que
+      # faltan y borra los que sobran (uno hecho a mano en la consola de
+      # OpenRemote dura hasta la siguiente comparación). report: los que
+      # sobran sólo los informa.
+      GROUPS_SYNC: ${GROUPS_SYNC:-apply}
 
   # Publica app. e iot. sin abrir puertos (conexión saliente a Cloudflare)
   cloudflared:

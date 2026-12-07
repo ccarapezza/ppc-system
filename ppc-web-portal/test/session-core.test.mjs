@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AUTO_REDIRECT_MAX, AUTO_REDIRECT_WINDOW_MS,
-  allowAutoRedirect, backoffMs, classifyRenewError, sanitizeReturnTo, secondsLeft,
+  allowAutoRedirect, backoffMs, classifyRenewError, invitationToken, sanitizeReturnTo, secondsLeft,
 } from '../src/lib/session-core.ts';
 
 // Los errores de oidc-client-ts, como llegan
@@ -45,8 +45,21 @@ test('sólo se vuelve a páginas propias del portal', () => {
   for (const bad of [
     undefined, null, 42, '', '/', '/otra', 'devices', '//evil.example/devices', 'https://evil.example/devices',
     '/devices/../admin', '/devicesX', '/devices#x', '/devices?a=b#x', '/devices?x=\\evil', '/devices?a b',
+    // La invitación va sola: ni con el token ni con nada pegado
+    '/invitacion?x=1', '/invitacion#abc', '/invitacion/', '/invitacionX', '//evil.example/invitacion',
   ]) {
     assert.equal(sanitizeReturnTo(bad), null, String(bad));
+  }
+  assert.equal(sanitizeReturnTo('/invitacion'), '/invitacion');
+});
+
+test('el token de la invitación sale de lo que va después del #', () => {
+  const token = 'q7Zb2mXw0p_Lk9-AaBbCcDdEeFfGgHhIiJjKkLlMmNn';
+  assert.equal(token.length, 43);
+  assert.equal(invitationToken(`#${token}`), token);
+  assert.equal(invitationToken(token), token);
+  for (const bad of [undefined, null, '', '#', `#${token}x`, `#${token.slice(1)}`, `#${token.slice(0, 42)}/`, `#${token}?a=1`, `#a=${token}`]) {
+    assert.equal(invitationToken(bad), null, String(bad));
   }
 });
 

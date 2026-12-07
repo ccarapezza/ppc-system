@@ -86,12 +86,14 @@ Alcance que elegiste: **todo en producción, por etapas**. Cada etapa se commite
 - Local: un servidor de correo de prueba en Docker (Mailpit) para ver el correo y seguir su link en la suite `grupos`.
 - **Necesita de vos** la cuenta del servicio de correo y los registros DNS (ver abajo). Hasta entonces producción invita con «Copiar link».
 - Verificación en producción: te invito a un email tuyo y me decís si llegó a la bandeja o a spam.
+- De la revisión de seguridad de la etapa 2: la plantilla HTML escapa el nombre del grupo y el de quien invita; el nombre y el email de quien invita los declara su cuenta, así que el correo no los presenta como verificados; y el envío lleva un tope total por hora, además de los topes por persona y por grupo.
 
 ## Etapa 4 — «Olvidé mi contraseña»
 
 - `infra/openremote/poc/setup_keycloak.py`: `smtpServer` del realm con la misma cuenta y `resetPasswordAllowed`. `OR_EMAIL_*` en los dos compose, para que el manager no lo pise si se edita el realm desde su consola (misma razón que `OR_IDENTITY_SESSION_MAX_MINUTES`).
 - Local, con Mailpit: pedir el cambio, seguir el link, entrar con la clave nueva; y que reiniciar el manager no borre la configuración.
 - Producción: aplicar con `infra/vps/admin.sh`. La prueba real la hacés vos con tu cuenta (no se cambia nada hasta que seguís el link).
+- **Propuesta de la revisión de seguridad de la etapa 2 (a confirmar):** activar la verificación de email en Keycloak y exigir el email verificado al aceptar una invitación. Con eso el link deja de servirle a quien no es dueño de la casilla, y se puede volver a invitar directamente como Dueño. Mirar también que «olvidé mi contraseña» cierre las otras sesiones de la cuenta.
 
 ## Etapa 5 — Cierre
 

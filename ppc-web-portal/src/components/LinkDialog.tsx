@@ -20,6 +20,9 @@ export function LinkDialog({ onClose, onLinked }: LinkDialogProps) {
   const [focused, setFocused] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Quien vincula es dueña de varios grupos: a cuál va la placa
+  const [choices, setChoices] = useState<{ id: string; name: string }[] | null>(null);
+  const [groupId, setGroupId] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -35,10 +38,14 @@ export function LinkDialog({ onClose, onLinked }: LinkDialogProps) {
     if (code.length < CODE_LENGTH || loading) return;
     setLoading(true);
     setError(null);
-    const result = await linkDeviceByCode(code);
+    const result = await linkDeviceByCode(code, choices ? groupId : undefined);
     setLoading(false);
     if (result.ok) {
       onLinked(result.name);
+    } else if (result.groups?.length) {
+      // El código era bueno: falta decir a qué grupo va
+      setChoices(result.groups);
+      setGroupId((current) => (result.groups?.some((group) => group.id === current) ? current : result.groups?.[0].id ?? ''));
     } else {
       setError(result.error);
       inputRef.current?.select();
@@ -112,6 +119,33 @@ export function LinkDialog({ onClose, onLinked }: LinkDialogProps) {
             })}
           </div>
         </div>
+
+        {choices && (
+          <fieldset className="mt-5">
+            <legend className="text-[15px] font-semibold">¿A qué grupo va la placa?</legend>
+            <div className="mt-2 space-y-2">
+              {choices.map((group) => (
+                <label
+                  key={group.id}
+                  className={`flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border-[1.5px] px-3 text-[15px] ${
+                    groupId === group.id ? 'border-ink' : 'border-line'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="link-group"
+                    value={group.id}
+                    checked={groupId === group.id}
+                    onChange={() => setGroupId(group.id)}
+                    className="size-4 accent-ink"
+                  />
+                  <span className="min-w-0 truncate">{group.name}</span>
+                </label>
+              ))}
+            </div>
+            <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">La van a ver todas las personas de ese grupo.</p>
+          </fieldset>
+        )}
 
         {error && (
           <p id="link-error" role="alert" className="mt-3 text-sm text-danger">

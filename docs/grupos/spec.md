@@ -16,7 +16,7 @@ No cambian el firmware ni la página de la placa. Cambian el portal, su servidor
 |---|---|---|---|
 | 1 | Nombre del concepto | **Grupo** | «Cultivo» o «Espacio»: más propios del rubro, pero atan el grupo a un lugar |
 | 2 | Roles | **Dueño** y **Miembro** (ve y controla) | Sumar **Sólo ver**: ver la sección 9, es un cambio aparte |
-| 3 | A quién le sirve el link | **Sólo a la cuenta con el email invitado** | Link libre: entra quien lo tenga, aunque lo hayan reenviado |
+| 3 | A quién le sirve el link | **Sólo a la cuenta con el email invitado**. Mientras los emails no estén verificados, eso protege del todo sólo si esa dirección ya tiene cuenta (ver la sección 14) | Link libre: entra quien lo tenga, aunque lo hayan reenviado |
 | 4 | Servicio de correo | Uno de correo transaccional con SMTP. Falta elegirlo, abrir la cuenta y cargar los registros DNS que pida en `cc-lab.space`. Mientras tanto, y siempre como respaldo, el dueño copia el link y lo manda por donde quiera | Quedarse sólo con «Copiar link» |
 | 5 | «Olvidé mi contraseña» | **Se activa**, con el mismo servicio de correo | Dejarlo como hoy (no existe) |
 
@@ -60,8 +60,8 @@ Lo que cambia para las placas:
 
 ### El recorrido
 
-1. La dueña abre el grupo, elige **Invitar**, escribe el email y el rol.
-2. El servidor guarda la invitación y manda el correo. El portal muestra además **Copiar link**, por si el correo no llega o prefiere mandarlo por otro lado.
+1. La dueña abre el grupo, elige **Invitar** y escribe el email. La persona entra como **Miembro**; cuando ya está en el grupo, la dueña la puede pasar a Dueño.
+2. El servidor guarda la invitación y manda el correo. El portal muestra además el link con **Copiar link**, por si el correo no llega o prefiere mandarlo por otro lado. El link se ve **una sola vez**, al crearlo: el servidor no lo guarda.
 3. La persona invitada abre el link y ve quién la invita, a qué grupo y con qué rol. **Abrir el link no acepta nada.**
 4. Si no tiene sesión elige **Crear cuenta** o **Ya tengo cuenta**. Las dos pantallas son las de Keycloak, con el email ya cargado, y vuelven a la invitación.
 5. Con sesión, toca **Unirme al grupo**. Desde ese momento ve las placas del grupo en «Mis placas».
@@ -77,11 +77,13 @@ Lo que cambia para las placas:
 ### Reglas
 
 - Sirve **una vez** y vence a los **7 días**.
-- Es para el email invitado: se une sólo la cuenta que tiene ese email (decisión 3). Con otra cuenta abierta, la página lo explica y ofrece salir. El correo fue a esa dirección, así que tener el link prueba que la casilla es de quien acepta.
-- La dueña puede **anularla** o **reenviarla**. Reenviar genera un link nuevo y deja sin efecto el anterior.
+- Es para el email invitado: se une sólo la cuenta que tiene ese email (decisión 3). Con otra cuenta abierta, la página lo explica y ofrece salir. La comparación es estricta: un email que se ve igual pero no lo es (con un espacio invisible, o con letras de otro alfabeto) no pasa.
+- **El link es personal.** Cuando viaja por correo, tenerlo prueba que la casilla es de quien acepta. Con «Copiar link» no: como los emails de las cuentas no están verificados, si esa dirección todavía no tiene cuenta, quien consiga el link puede registrarse con ella y entrar. Por eso el portal pide mandarlo en un mensaje privado, y por eso **se invita sólo como Miembro**: a un miembro la dueña lo ve en el grupo y lo quita; un dueño podría quitarla a ella.
+- La dueña puede **anularla** o **reenviarla**. Reenviar genera un link nuevo y deja sin efecto el anterior. Sin correo configurado, el botón se llama **Link nuevo** y hace lo mismo: como el link no se guarda, es la forma de volver a tenerlo.
+- Si quien invitó deja de ser dueño del grupo (lo pasan a miembro, lo quitan o sale), sus invitaciones pendientes quedan anuladas.
 - Invitar dos veces al mismo email reemplaza la invitación pendiente. Invitar a quien ya está en el grupo avisa que ya está.
 - Invitar no revela si ese email tiene cuenta en PPC.
-- Contra el abuso (el sistema manda correo a direcciones que elige un usuario): sólo invita un grupo que **tiene al menos una placa**; hasta 20 invitaciones pendientes por grupo y 10 por hora por persona; los nombres de grupo y de persona van al correo como texto, sin links y con largo acotado.
+- Contra el abuso (el sistema manda correo a direcciones que elige un usuario): sólo invita un grupo que **tiene al menos una placa**; hasta 20 invitaciones pendientes por grupo, 10 por hora por persona y 30 por hora por grupo, contando los reenvíos (los topes por hora no se recuperan anulando invitaciones ni eliminando el grupo); un grupo tiene hasta 50 personas; los nombres de grupo y de persona van al correo como texto, sin links y con largo acotado.
 
 | Estado | Qué ve quien abre el link |
 |---|---|
@@ -98,13 +100,16 @@ Lo que cambia para las placas:
 
 ## 5. Portal
 
-- **Mis placas**: las placas agrupadas por grupo. Cada grupo muestra su nombre, cuántas personas tiene y, para los dueños, **Invitar**.
+- **Mis placas**: las placas agrupadas por grupo. Cada grupo muestra su nombre, cuántas personas tiene y, para los dueños, **Invitar**. Quien tiene un solo grupo y está solo en él ve la lista como antes, con **Invitar** arriba.
 - **Grupo** (`/devices?grupo=<id>`):
   - Personas, con su rol; para los dueños, cambiar el rol y quitar.
-  - Invitaciones pendientes (email, rol, vence), con Reenviar, Copiar link y Anular.
+  - Invitar (email; entra como Miembro); al crearla, el link con Copiar link.
+  - Invitaciones pendientes (email, rol, vence), con Link nuevo (Reenviar, cuando hay correo) y Anular.
+  - Renombrar el grupo y crear otro.
   - Placas del grupo, con Mover y Desvincular.
   - Salir del grupo; Eliminar grupo.
-- **Invitación** (`/invitacion`): los estados de la sección 4 y el caso «entraste con otra cuenta».
+- **Invitación** (`/invitacion`): los estados de la sección 4 y el caso «entraste con otra cuenta», que ofrece salir y entrar con la del email invitado.
+- **Vincular una placa**: quien es dueña de varios grupos elige a cuál va.
 - Quitar a alguien, salir, desvincular y eliminar piden confirmación, con el mismo diálogo que hoy usa «Desvincular».
 
 ## 6. Servidor del portal
@@ -133,7 +138,8 @@ Datos, en una base nueva (`ppc_portal`) dentro del PostgreSQL que ya existe:
 | `group_members` | Grupo, cuenta (id de Keycloak), rol, desde cuándo, quién invitó. Copia del nombre y el email, que se actualiza cuando la persona entra |
 | `group_boards` | Placa (id en OpenRemote, única) y grupo |
 | `revoked_links` | Accesos a cortar en OpenRemote (placa y cuenta) que todavía no se cumplieron |
-| `invitations` | Grupo, email, rol, hash del token, estado, quién y cuándo la creó, vencimiento, quién y cuándo la aceptó |
+| `invitation_log` | Un renglón por link emitido (quién, de qué grupo, cuándo), para los topes por hora. No se borra con el grupo ni con la invitación; se limpia al día |
+| `invitations` | Una fila por link emitido: grupo, email, rol, hash del token, estado (pendiente, aceptada, anulada), quién y cuándo la creó, vencimiento, quién y cuándo la aceptó. Una sola pendiente por grupo y email. Las anuladas se borran a los 7 días; las demás, a los 60 días de vencer |
 
 ## 7. OpenRemote y Keycloak
 
@@ -196,6 +202,6 @@ Rol «sólo ver» y permisos por placa dentro de un grupo · avisos por correo q
 
 ## 14. Límites conocidos
 
-- Los emails de las cuentas no están verificados. La invitación lo compensa para quien se une (tener el link prueba la casilla), pero no para el resto.
+- Los emails de las cuentas no están verificados. Mientras sea así, el link de una invitación hay que cuidarlo: si la dirección invitada todavía no tiene cuenta, quien lo consiga puede registrarse con ella y entrar al grupo (como Miembro, que es como se invita). Se resuelve cuando haya correo: verificación de email en Keycloak y exigirla al aceptar. Está propuesto para la etapa 4; recién ahí conviene volver a invitar directamente como Dueño.
 - Una placa de segunda mano sigue en el grupo de quien la tenía hasta que la desvincule.
 - Los grupos quedan en el mismo PostgreSQL que todo lo demás, que hoy no tiene respaldo automático.

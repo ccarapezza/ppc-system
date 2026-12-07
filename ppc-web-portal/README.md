@@ -14,7 +14,8 @@ Lo único propio del portal son los **grupos**: quiénes comparten qué placas
 | Login | Keycloak de OpenRemote, realm `ppc`, cliente público `ppc-portal` (OIDC con PKCE, `oidc-client-ts`) |
 | Placas y control | API de OpenRemote con el token del propio usuario (`src/lib/openremote.ts`, `src/contexts/DeviceContext.tsx`). OpenRemote sólo le devuelve a un cliente las placas vinculadas a él |
 | Vincular / desvincular | `POST`/`DELETE /api/devices/link` (servidor del portal). Verifica el token del usuario, suma la placa a un grupo del que es dueño (o la saca) y opera en OpenRemote con el usuario de servicio `ppc-linker`, que no puede controlar placas. Intentos fallidos cada 10 minutos: hasta 5 por cuenta, 30 por dirección de red y 300 entre todos |
-| Grupos | `/api/groups…` (servidor del portal, `src/lib/server/groups/`). Cada persona de un grupo queda vinculada en OpenRemote a todas las placas del grupo: el portal compara lo que debería haber con lo que hay y lo corrige (`GROUPS_SYNC`). Quitar a alguien o mudar una placa deja el corte anotado en la base hasta que OpenRemote lo cumplió |
+| Grupos | `/api/groups…` (servidor del portal, `src/lib/server/groups/`). Cada persona de un grupo queda vinculada en OpenRemote a todas las placas del grupo: el portal compara lo que debería haber con lo que hay y lo corrige (`GROUPS_SYNC`). Quitar a alguien o mudar una placa deja el corte anotado en la base hasta que OpenRemote lo cumplió. En pantalla: `/devices?grupo=<id>` (`src/components/groups/GroupPanel.tsx`, `src/contexts/GroupContext.tsx`) |
+| Invitaciones | `/api/groups/{id}/invitations…` (dueños) y `/api/invitations/lookup` · `accept`. El link es `/invitacion#<token>`: el token son 32 bytes al azar, va después del `#` para que no llegue a ningún registro, y en la base queda sólo su SHA-256. Sirve una vez, por 7 días, y sólo a la cuenta que tiene el email invitado; como los emails no están verificados, el link es personal y se invita sólo como miembro (`INVITABLE_ROLES`). Topes: 20 en pie por grupo, 10 por hora por persona y 30 por hora por grupo. Mientras no haya correo configurado, quien invita copia el link |
 
 ## Puesta en marcha local
 
@@ -50,7 +51,7 @@ reglas puras están en `src/lib/session-core.ts`.
 
 ```bash
 npm test                                              # reglas puras (node --test)
-npm run test:db                                       # grupos contra un PostgreSQL de verdad
+npm run test:db                                       # grupos e invitaciones contra un PostgreSQL de verdad
 PLAYWRIGHT=/ruta/a/node_modules/playwright node e2e/correr.mjs   # en el navegador
 ```
 
@@ -59,6 +60,14 @@ producción), le crea la base con `infra/vps/portal-db.sql` y prueba el
 servicio de grupos contra él, con un OpenRemote simulado. Lo borra al terminar.
 
 Las de navegador (`e2e/`) levantan el portal contra un Keycloak y una nube
-simulados (`e2e/lib/mundo.mjs`): no tocan ningún servidor. Playwright no es
-dependencia del portal; se le pasa la ruta de cualquier instalación. Se puede
-correr una sola: `node e2e/correr.mjs sesion`.
+simulados: no tocan ningún servidor de verdad. Playwright no es dependencia
+del portal; se le pasa la ruta de cualquier instalación. Se puede correr una
+sola: `node e2e/correr.mjs sesion`.
+
+- `sesion`, `confirmacion` e `historial` contestan desde el propio navegador
+  (`e2e/lib/mundo.mjs`).
+- `grupos` pasa por las rutas reales del servidor del portal. Para eso levanta
+  un Keycloak y un OpenRemote simulados que atienden por HTTP en el puerto 4455
+  (`e2e/lib/servidores.mjs`; firman tokens de verdad, que el portal verifica
+  igual que a los de Keycloak) y otro PostgreSQL desechable. Varios
+  navegadores a la vez hacen de dueña, invitada y tercera persona.

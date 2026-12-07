@@ -26,6 +26,7 @@ export type SessionStatus = 'loading' | 'anonymous' | 'ok' | 'recovering' | 'exp
 export interface SessionUser {
   sub: string;
   name?: string;
+  email?: string;
 }
 
 export interface LoginOptions {
@@ -35,6 +36,13 @@ export interface LoginOptions {
   returnTo?: string;
   // Reemplaza la página actual en el historial (redirecciones automáticas)
   replace?: boolean;
+  // Email con el que la pantalla de Keycloak llega cargada
+  loginHint?: string;
+}
+
+export interface LogoutOptions {
+  // Página propia a la que volver después de salir (por defecto, el inicio)
+  returnTo?: string;
 }
 
 interface SessionContextType {
@@ -47,7 +55,7 @@ interface SessionContextType {
   // Renueva el token. force: aunque parezca vigente y sin esperar el reintento
   renew: (force?: boolean) => Promise<boolean>;
   login: (options?: LoginOptions) => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (options?: LogoutOptions) => Promise<void>;
 }
 
 const SessionContext = createContext<SessionContextType | null>(null);
@@ -61,6 +69,28 @@ const RECOVERY_TICK_MS = 5000;
 // veces el proveedor en desarrollo: el código de Keycloak es de un solo uso
 let bootPromise: Promise<{ user: User | null; error: string | null }> | null = null;
 
+// Keycloak devuelve siempre a /devices (después de ingresar) o al inicio
+// (después de salir). Para seguir en otra página propia hay que ir hasta ella:
+// es otra ruta, no alcanza con cambiar la dirección. La promesa no se resuelve:
+// la página se está yendo, y mientras tanto la sesión queda en "cargando".
+function goTo(path: string): Promise<never> {
+  window.location.replace(path);
+  return new Promise<never>(() => undefined);
+}
+
+// Adónde volver después de salir: lo deja logout() justo antes de irse a Keycloak
+const AFTER_LOGOUT_KEY = 'ppc.sesion.despues-de-salir';
+
+function takeAfterLogout(): string | null {
+  try {
+    const path = sanitizeReturnTo(window.sessionStorage.getItem(AFTER_LOGOUT_KEY));
+    window.sessionStorage.removeItem(AFTER_LOGOUT_KEY);
+    return path;
+  } catch {
+    return null;
+  }
+}
+
 function boot() {
   bootPromise ??= (async () => {
     const manager = getUserManager();
@@ -70,14 +100,21 @@ function boot() {
       try {
         const signedIn = await manager.signinCallback();
         const state = signedIn?.state as { returnTo?: unknown } | undefined;
-        window.history.replaceState(null, '', sanitizeReturnTo(state?.returnTo) ?? here);
+        const returnTo = sanitizeReturnTo(state?.returnTo) ?? here;
+        if (returnTo.split('?')[0] !== here) return goTo(returnTo);
+        window.history.replaceState(null, '', returnTo);
       } catch (err) {
         console.error('[sesión] No se pudo completar el ingreso:', err);
         error = 'Algo falló al volver del ingreso. Probá de nuevo.';
         window.history.replaceState(null, '', here);
       }
     }
-    return { user: await manager.getUser(), error };
+    const user = await manager.getUser();
+    if (window.location.pathname === '/') {
+      const after = takeAfterLogout();
+      if (after && !user) return goTo(after);
+    }
+    return { user, error };
   })();
   return bootPromise;
 }
@@ -85,6 +122,7 @@ function boot() {
 const toSessionUser = (user: User): SessionUser => ({
   sub: user.profile.sub,
   name: user.profile.given_name ?? user.profile.name ?? user.profile.email,
+  email: user.profile.email,
 });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -109,7 +147,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const adopt = useCallback((stored: User) => {
     setUser((prev) => {
       const next = toSessionUser(stored);
-      return prev && prev.sub === next.sub && prev.name === next.name ? prev : next;
+      return prev && prev.sub === next.sub && prev.name === next.name && prev.email === next.email ? prev : next;
     });
   }, []);
 
@@ -248,13 +286,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(id);
   }, [status, getToken]);
 
-  const login = useCallback(async ({ create, returnTo, replace }: LoginOptions = {}) => {
+  const login = useCallback(async ({ create, returnTo, replace, loginHint }: LoginOptions = {}) => {
     setLoginError(null);
     try {
       await getUserManager().signinRedirect({
         state: { returnTo: sanitizeReturnTo(returnTo) ?? '/devices' },
         redirectMethod: replace ? 'replace' : 'assign',
         ...(create ? { prompt: 'create' } : {}),
+        ...(loginHint ? { login_hint: loginHint } : {}),
       });
     } catch (err) {
       console.error('[sesión] No se pudo abrir el ingreso:', err);
@@ -262,9 +301,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async ({ returnTo }: LogoutOptions = {}) => {
     setStatus('loading');
     leaving.current = true;
+    const after = sanitizeReturnTo(returnTo);
+    try {
+      if (after) window.sessionStorage.setItem(AFTER_LOGOUT_KEY, after);
+    } catch { /* sin almacenamiento: vuelve al inicio */ }
     try {
       await getUserManager().signoutRedirect();
     } catch (err) {

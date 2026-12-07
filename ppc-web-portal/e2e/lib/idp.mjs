@@ -15,7 +15,9 @@ export async function startIdp({ port = 0 } = {}) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', '*');
+    // Authorization hay que nombrarlo: el comodín no lo incluye
+    res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') return res.writeHead(204).end();
     for (const handler of handlers) if (await handler(req, res, url)) return undefined;
     if (url.pathname.endsWith('/protocol/openid-connect/certs')) {
@@ -45,6 +47,9 @@ export async function startIdp({ port = 0 } = {}) {
     strangerKey: stranger.privateKey,
     // Para sumarle pantallas (ingreso, registro): cada una contesta true si atendió el pedido
     handle: (handler) => handlers.push(handler),
-    stop: () => new Promise((resolve) => server.close(resolve)),
+    stop: () => new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections?.();
+    }),
   };
 }

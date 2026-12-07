@@ -2,10 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  LIMITS, can, canChangeRole, canLeave, cleanName, defaultGroupName, displayName, isRole, isUuid,
+  INVITABLE_ROLES, LIMITS, can, canChangeRole, canLeave, cleanEmail, cleanName, defaultGroupName, displayName, isRole, isUuid,
+  sameEmail, typedEmail,
 } from '../src/lib/server/groups/rules.ts';
 import { diffBoard, groupLinks, isRejection, mergeDiffs, parseSyncMode, removable } from '../src/lib/server/groups/sync.ts';
-import { clientAddress, startAttempt } from '../src/lib/server/rateLimit.ts';
+import { hashToken, isToken, newToken } from '../src/lib/server/groups/tokens.ts';
+import { allowRequest, clientAddress, networkOf, startAttempt } from '../src/lib/server/rateLimit.ts';
 
 test('sólo el dueño administra; el miembro ve y maneja', () => {
   for (const action of ['seeEmails', 'invite', 'manageMembers', 'manageBoards', 'manageGroup']) {
@@ -155,4 +157,103 @@ test('la dirección de quien pide sale del túnel, o del proxy', () => {
   assert.equal(clientAddress(request({ 'cf-connecting-ip': '203.0.113.9', 'x-forwarded-for': '10.0.0.1' })), '203.0.113.9');
   assert.equal(clientAddress(request({ 'x-forwarded-for': '203.0.113.10, 10.0.0.1' })), '203.0.113.10');
   assert.equal(clientAddress(request({})), null);
+  // En IPv6 cuenta la red: quien cambia de dirección dentro de su /64 sigue siendo el mismo
+  assert.equal(clientAddress(request({ 'cf-connecting-ip': '2001:db8:12:34:aaaa:bbbb:cccc:dddd' })), '2001:db8:12:34::/64');
+});
+
+test('en IPv6 la red son los primeros 64 bits, se escriba como se escriba', () => {
+  const same = ['2001:db8:12:34::1', '2001:DB8:12:34:ffff:ffff:ffff:ffff', '2001:0db8:0012:0034:0:0:0:9', '2001:db8:12:34::'];
+  for (const address of same) assert.equal(networkOf(address), '2001:db8:12:34::/64', address);
+  assert.notEqual(networkOf('2001:db8:12:35::1'), networkOf('2001:db8:12:34::1'));
+  assert.equal(networkOf('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(networkOf('::1'), '0:0:0:0::/64');
+  // IPv4, también escrita como IPv6
+  assert.equal(networkOf('203.0.113.9'), '203.0.113.9');
+  assert.equal(networkOf('::ffff:203.0.113.9'), '203.0.113.9');
+});
+
+test('el email se guarda en minúsculas; lo que se escribe a mano, además, sin espacios alrededor', () => {
+  assert.equal(cleanEmail('Ana.Perez+placas@Ejemplo.COM.ar'), 'ana.perez+placas@ejemplo.com.ar');
+  assert.equal(cleanEmail("o'brien@ejemplo.test"), "o'brien@ejemplo.test");
+  assert.equal(cleanEmail('a@b.co'), 'a@b.co');
+  assert.equal(typedEmail('  Ana.Perez+placas@Ejemplo.COM.ar \n'), 'ana.perez+placas@ejemplo.com.ar');
+  assert.equal(typedEmail('ana perez@ejemplo.test'), null);
+  assert.equal(typedEmail(undefined), null);
+});
+
+test('un email con espacios alrededor no es el de la cuenta: para Keycloak es otra', () => {
+  // Así llega en el token; recortarlo lo haría pasar por la dirección invitada
+  const spaces = [' ', '\t', '\n', '\u00a0', '\u2007', '\u2028', '\ufeff', '\u3000'];
+  for (const space of spaces) {
+    for (const email of [`${space}beto@ejemplo.test`, `beto@ejemplo.test${space}`]) {
+      assert.equal(cleanEmail(email), null, JSON.stringify(email));
+      assert.equal(sameEmail(email, 'beto@ejemplo.test'), false, JSON.stringify(email));
+      assert.equal(sameEmail('beto@ejemplo.test', email), false, JSON.stringify(email));
+    }
+  }
+});
+
+test('se invita sólo como miembro', () => {
+  assert.deepEqual([...INVITABLE_ROLES], ['member']);
+});
+
+test('lo que no tiene forma de email no se invita', () => {
+  const bad = [
+    undefined, null, 7, {}, '', 'ana', 'ana@', '@ejemplo.test', 'ana@ejemplo', 'ana@@ejemplo.test', 'ana@ejemplo..test',
+    'ana perez@ejemplo.test', 'ana@ejem plo.test', '.ana@ejemplo.test', 'ana.@ejemplo.test', 'an..a@ejemplo.test',
+    'ana@-ejemplo.test', 'ana@ejemplo-.test', 'ana@ejemplo.t', 'ana@ejemplo.123',
+    // Dos direcciones, o una con nombre: el correo las tomaría como varias
+    'ana@ejemplo.test,beto@ejemplo.test', 'ana@ejemplo.test;beto@ejemplo.test', 'Ana <ana@ejemplo.test>', '"ana"@ejemplo.test',
+    // Saltos de línea: no pueden llegar a los encabezados de un correo
+    'ana@ejemplo.test\nBcc: otra@ejemplo.test', 'ana\r\n@ejemplo.test', 'ana@ejemplo\u2028.test',
+    `${'a'.repeat(65)}@ejemplo.test`, `ana@${'a'.repeat(250)}.test`, 'ána@ejemplo.test', 'ana@ejémplo.test',
+  ];
+  for (const value of bad) assert.equal(cleanEmail(value), null, JSON.stringify(value));
+});
+
+test('dos emails son el mismo sin mirar mayúsculas, y nada más', () => {
+  assert.equal(sameEmail('Ana@Ejemplo.test', 'ana@ejemplo.TEST'), true);
+  assert.equal(sameEmail('ana@ejemplo.test', 'ana@ejemplo.test.ar'), false);
+  assert.equal(sameEmail('ana@ejemplo.test', 'xana@ejemplo.test'), false);
+  assert.equal(sameEmail('ana+a@ejemplo.test', 'ana@ejemplo.test'), false);
+  // El signo kelvin (U+212A) en minúscula da una «k» común: no es la misma dirección
+  assert.equal(cleanEmail('\u212Aarina@ejemplo.test'), null);
+  assert.equal(sameEmail('\u212Aarina@ejemplo.test', 'karina@ejemplo.test'), false);
+  assert.equal(sameEmail('karina@ejemplo.test', 'karına@ejemplo.test'), false);
+  // Dos vacíos, o dos cosas que no son emails, no son «el mismo»
+  assert.equal(sameEmail('', ''), false);
+  assert.equal(sameEmail(undefined, undefined), false);
+  assert.equal(sameEmail('ana', 'ana'), false);
+});
+
+test('el token de una invitación: 32 bytes al azar, y en la base va su hash', () => {
+  const tokens = new Set(Array.from({ length: 200 }, newToken));
+  assert.equal(tokens.size, 200);
+  for (const token of tokens) {
+    assert.equal(isToken(token), true, token);
+    assert.equal(Buffer.from(token, 'base64url').length, 32);
+  }
+  const token = newToken();
+  assert.match(hashToken(token), /^[0-9a-f]{64}$/);
+  assert.equal(hashToken(token), hashToken(token));
+  assert.notEqual(hashToken(token), hashToken(newToken()));
+  // SHA-256 conocido
+  assert.equal(hashToken('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  for (const bad of [undefined, null, 42, '', token.slice(1), `${token}A`, `${token.slice(0, 42)}/`, `${token.slice(0, 42)}=`, [token]]) {
+    assert.equal(isToken(bad), false, JSON.stringify(bad));
+  }
+});
+
+test('lo que no pide sesión tiene un tope por cuenta o por red, y nadie agota el de los demás', () => {
+  const now = 9_000_000;
+  for (let i = 0; i < 3; i += 1) assert.equal(allowRequest('prueba', '203.0.113.20', 3, now + i), true);
+  assert.equal(allowRequest('prueba', '203.0.113.20', 3, now + 5), false);
+  // Otras direcciones siguen pudiendo, por más que sean muchas
+  for (let i = 0; i < 500; i += 1) assert.equal(allowRequest('prueba', `198.51.100.${i}`, 3, now + 6), true);
+  assert.equal(allowRequest('prueba', '203.0.113.21', 3, now + 7), true);
+  // Sin dirección no hay a quién contarle
+  for (let i = 0; i < 10; i += 1) assert.equal(allowRequest('prueba', null, 3, now + 8), true);
+  // Otro uso lleva su propia cuenta, y pasado el período se vuelve a poder
+  assert.equal(allowRequest('otra-cosa', '203.0.113.20', 3, now + 9), true);
+  assert.equal(allowRequest('prueba', '203.0.113.20', 3, now + 10 * 60 * 1000 + 10), true);
 });

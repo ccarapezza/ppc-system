@@ -8,6 +8,14 @@ export function isRole(value: unknown): value is Role {
   return value === 'owner' || value === 'member';
 }
 
+// Con qué rol se puede invitar: por ahora, sólo como miembro. Los emails de las
+// cuentas no están verificados, así que si el link de alguien que todavía no
+// tiene cuenta cae en otras manos, esa persona puede registrarse con ese email
+// y entrar. Como miembro, la dueña la ve en el grupo y la quita; como dueño
+// podría quitarla a ella y quedarse con las placas. A quien ya entró se lo
+// pasa a dueño desde el grupo.
+export const INVITABLE_ROLES: readonly Role[] = ['member'];
+
 export const LIMITS = {
   // Letras de un nombre de grupo
   nameLength: 60,
@@ -17,6 +25,14 @@ export const LIMITS = {
   members: 50,
   // Placas en un grupo
   boards: 100,
+  // Invitaciones en pie (sin usar ni vencer) en un grupo
+  pendingInvitations: 20,
+  // Invitaciones que una persona puede mandar por hora, contando reenvíos
+  invitationsPerHour: 10,
+  // Y las que salen de un mismo grupo por hora, entre todos sus dueños
+  groupInvitationsPerHour: 30,
+  // Días que sirve el link de una invitación
+  invitationDays: 7,
 } as const;
 
 // Lo que distingue a un dueño de un miembro. Ver las placas, manejarlas y ver
@@ -78,4 +94,40 @@ export function displayName(person: { givenName?: string; name?: string; email?:
 export function defaultGroupName(personName: string): string {
   const name = cleanName(personName, 40);
   return name ? `Placas de ${name}` : 'Mis placas';
+}
+
+// ── Invitaciones ────────────────────────────────────────────────────────────
+
+const EMAIL_LOCAL = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
+const EMAIL_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+// Email tal como se guarda y se compara: en minúsculas (así los guarda
+// Keycloak). null si no tiene forma de email.
+// No recorta ni acepta nada fuera de ASCII, y lo mira antes de pasar a
+// minúsculas. Para Keycloak, un email con un espacio raro adelante es otra
+// cuenta, y hay letras de otros alfabetos que en minúscula dan una letra común
+// (el signo kelvin da «k»): acá no pueden pasar por la dirección invitada.
+// Lo que alguien escribe a mano se recorta antes de llamar (typedEmail).
+export function cleanEmail(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !/^[\x21-\x7e]+$/.test(raw)) return null;
+  const email = raw.toLowerCase();
+  if (email.length < 6 || email.length > 254) return null;
+  const at = email.lastIndexOf('@');
+  if (at < 1) return null;
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  if (local.length > 64 || !EMAIL_LOCAL.test(local) || !EMAIL_DOMAIN.test(domain)) return null;
+  return email;
+}
+
+// El email que alguien escribió en un formulario: se le perdonan los espacios
+// de alrededor
+export function typedEmail(raw: unknown): string | null {
+  return typeof raw === 'string' ? cleanEmail(raw.trim()) : null;
+}
+
+// Los dos son el mismo email (y son emails)
+export function sameEmail(a: unknown, b: unknown): boolean {
+  const left = cleanEmail(a);
+  return left !== null && left === cleanEmail(b);
 }

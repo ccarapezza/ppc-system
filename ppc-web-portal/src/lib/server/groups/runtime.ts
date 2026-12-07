@@ -25,6 +25,8 @@ const holder: Holder = (store[KEY] ??= {});
 const PENDING_EVERY_MS = 60_000;
 // Cada cuántas vueltas se reintenta una migración que no se pudo hacer
 const IMPORT_RETRY_TICKS = 30;
+// Cada cuántas vueltas se borran las invitaciones viejas (una vez por hora)
+const PURGE_TICKS = 60;
 
 const brief = (err: unknown) => String(err instanceof Error ? err.message : err).slice(0, 200);
 
@@ -65,6 +67,9 @@ async function start(): Promise<GroupService> {
     holder.ticks = (holder.ticks ?? 0) + 1;
     if (!holder.imported && holder.ticks % IMPORT_RETRY_TICKS === 0) void importAndCompare(service, mode);
     void service.reconcilePending().catch((err) => console.error(`[grupos] pendientes: ${brief(err)}`));
+    if (holder.ticks % PURGE_TICKS === 0) {
+      void service.purgeInvitations().catch((err) => console.error(`[grupos] limpieza de invitaciones: ${brief(err)}`));
+    }
   }, PENDING_EVERY_MS);
   holder.timer.unref?.();
   return service;

@@ -250,6 +250,143 @@ export async function clearRevokedAsset(q: Queryable, assetId: string): Promise<
   await q.query('DELETE FROM revoked_links WHERE asset_id = $1', [assetId]);
 }
 
+// ── Invitaciones ────────────────────────────────────────────────────────────
+
+export interface InvitationRow {
+  id: string;
+  group_id: string;
+  email: string;
+  role: Role;
+  status: 'pending' | 'accepted' | 'revoked';
+  created_by: string;
+  created_by_name: string;
+  created_at: Date;
+  expires_at: Date;
+  accepted_by: string | null;
+  // Pasó su fecha, según el reloj de la base
+  expired: boolean;
+}
+
+const INVITATION = `id, group_id, email, role, status, created_by, created_by_name, created_at, expires_at,
+  accepted_by, (expires_at <= now()) AS expired`;
+
+// Una persona manda invitaciones de a una: así el tope por hora no se pasa
+// con pedidos simultáneos. Dura lo que la transacción.
+const INVITER_LOCK = 770_412;
+export async function lockInviter(q: Queryable, userId: string): Promise<void> {
+  await q.query('SELECT pg_advisory_xact_lock($1::int, hashtext($2))', [INVITER_LOCK, userId]);
+}
+
+export async function membersCount(q: Queryable, groupId: string): Promise<number> {
+  return (await q.query<{ n: number }>('SELECT count(*)::int AS n FROM group_members WHERE group_id = $1', [groupId])).rows[0].n;
+}
+
+// Alguien del grupo tiene ese email
+export async function memberHasEmail(q: Queryable, groupId: string, email: string): Promise<boolean> {
+  return (await q.query(
+    'SELECT 1 FROM group_members WHERE group_id = $1 AND lower(email) = $2 LIMIT 1', [groupId, email],
+  )).rowCount > 0;
+}
+
+// Las que siguen sin usar ni anular, de la más nueva a la más vieja. Las
+// vencidas se siguen viendo un tiempo, para poder mandarlas de nuevo.
+export async function pendingInvitations(q: Queryable, groupId: string, keepExpiredDays: number): Promise<InvitationRow[]> {
+  return (await q.query<InvitationRow>(
+    `SELECT ${INVITATION} FROM invitations
+      WHERE group_id = $1 AND status = 'pending' AND expires_at > now() - make_interval(days => $2)
+      ORDER BY created_at DESC, id`,
+    [groupId, keepExpiredDays],
+  )).rows;
+}
+
+// Cuántas hay en pie: pendientes y sin vencer
+export async function liveInvitationsCount(q: Queryable, groupId: string): Promise<number> {
+  return (await q.query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM invitations WHERE group_id = $1 AND status = 'pending' AND expires_at > now()", [groupId],
+  )).rows[0].n;
+}
+
+// Cuántas mandó esa persona en la última hora (cada reenvío cuenta)
+// Links que emitió esa persona en la última hora, y los que salieron de ese
+// grupo. Se cuentan en el registro, que sobrevive al grupo y a la invitación.
+export async function invitationsLastHour(q: Queryable, userId: string): Promise<number> {
+  return (await q.query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM invitation_log WHERE created_by = $1 AND created_at > now() - interval '1 hour'", [userId],
+  )).rows[0].n;
+}
+
+export async function groupInvitationsLastHour(q: Queryable, groupId: string): Promise<number> {
+  return (await q.query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM invitation_log WHERE group_id = $1 AND created_at > now() - interval '1 hour'", [groupId],
+  )).rows[0].n;
+}
+
+export async function logInvitation(q: Queryable, userId: string, groupId: string): Promise<void> {
+  await q.query('INSERT INTO invitation_log (created_by, group_id) VALUES ($1, $2)', [userId, groupId]);
+}
+
+export async function insertInvitation(q: Queryable, invitation: {
+  groupId: string; email: string; role: Role; tokenHash: string; createdBy: string; createdByName: string; days: number;
+}): Promise<InvitationRow> {
+  return (await q.query<InvitationRow>(
+    `INSERT INTO invitations (group_id, email, role, token_hash, created_by, created_by_name, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(days => $7))
+     RETURNING ${INVITATION}`,
+    [invitation.groupId, invitation.email, invitation.role, invitation.tokenHash, invitation.createdBy,
+      invitation.createdByName, invitation.days],
+  )).rows[0];
+}
+
+// Con `forUpdate`, la toma: otra transacción que la quiera usar espera
+export async function invitationOf(q: Queryable, groupId: string, id: string, forUpdate = false): Promise<InvitationRow | null> {
+  return (await q.query<InvitationRow>(
+    `SELECT ${INVITATION} FROM invitations WHERE group_id = $1 AND id = $2${forUpdate ? ' FOR UPDATE' : ''}`, [groupId, id],
+  )).rows[0] ?? null;
+}
+
+export async function invitationByHash(q: Queryable, tokenHash: string, forUpdate = false): Promise<InvitationRow | null> {
+  return (await q.query<InvitationRow>(
+    `SELECT ${INVITATION} FROM invitations WHERE token_hash = $1${forUpdate ? ' FOR UPDATE' : ''}`, [tokenHash],
+  )).rows[0] ?? null;
+}
+
+const REVOKE = "UPDATE invitations SET status = 'revoked', revoked_at = now() WHERE status = 'pending'";
+
+// Anula una pendiente. false si ya no lo estaba.
+export async function revokeInvitation(q: Queryable, id: string): Promise<boolean> {
+  return (await q.query(`${REVOKE} AND id = $1`, [id])).rowCount === 1;
+}
+
+// Anula la que hubiera en pie para ese email en el grupo (la reemplaza otra)
+export async function revokeInvitationsTo(q: Queryable, groupId: string, email: string): Promise<void> {
+  await q.query(`${REVOKE} AND group_id = $1 AND email = $2`, [groupId, email]);
+}
+
+// Anula las que mandó esa persona en el grupo: dejó de ser dueña
+export async function revokeInvitationsBy(q: Queryable, groupId: string, userId: string): Promise<void> {
+  await q.query(`${REVOKE} AND group_id = $1 AND created_by = $2`, [groupId, userId]);
+}
+
+export async function markAccepted(q: Queryable, id: string, userId: string): Promise<void> {
+  await q.query(
+    "UPDATE invitations SET status = 'accepted', accepted_by = $2, accepted_at = now() WHERE id = $1 AND status = 'pending'",
+    [id, userId],
+  );
+}
+
+// Borra las que ya no le sirven a nadie: las anuladas a los pocos días (son
+// los links viejos de cada reenvío) y el resto un tiempo después de vencer
+export async function purgeInvitations(q: Queryable, revokedDays: number, expiredDays: number): Promise<number> {
+  // El registro de emitidos sólo hace falta para la última hora
+  await q.query("DELETE FROM invitation_log WHERE created_at < now() - interval '1 day'");
+  return (await q.query(
+    `DELETE FROM invitations
+      WHERE (status = 'revoked' AND revoked_at < now() - make_interval(days => $1))
+         OR expires_at < now() - make_interval(days => $2)`,
+    [revokedDays, expiredDays],
+  )).rowCount;
+}
+
 // ── Notas del propio portal ─────────────────────────────────────────────────
 
 export async function getMeta<T>(q: Queryable, key: string): Promise<T | null> {

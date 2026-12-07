@@ -85,6 +85,51 @@ CREATE CONSTRAINT TRIGGER group_keeps_an_owner
   FOR EACH ROW EXECUTE FUNCTION group_keeps_an_owner();
 `,
   },
+  {
+    id: 2,
+    name: 'invitaciones',
+    sql: `
+-- Cada link que se emite es una fila: reenviar o invitar de nuevo al mismo
+-- email anula la anterior y crea otra.
+CREATE TABLE invitations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  group_id uuid NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  -- Email invitado, en minúsculas: se une sólo la cuenta que tiene ese email
+  email text NOT NULL CHECK (email = lower(email) AND char_length(email) BETWEEN 6 AND 254),
+  role text NOT NULL CHECK (role IN ('owner', 'member')),
+  -- SHA-256 del token del link, en hexadecimal. El token no se guarda: con la
+  -- base en la mano no se puede armar un link
+  token_hash text NOT NULL UNIQUE CHECK (token_hash ~ '^[0-9a-f]{64}$'),
+  -- Vencida no es un estado: es una pendiente con expires_at en el pasado
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'revoked')),
+  created_by text NOT NULL,
+  -- Nombre de quien invita, como lo ve la persona invitada
+  created_by_name text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  accepted_by text,
+  accepted_at timestamptz,
+  revoked_at timestamptz,
+  CHECK ((status = 'accepted') = (accepted_by IS NOT NULL))
+);
+-- Una sola invitación en pie por email en cada grupo
+CREATE UNIQUE INDEX invitations_one_pending ON invitations (group_id, email) WHERE status = 'pending';
+-- Para anular las de quien deja de ser dueño
+CREATE INDEX invitations_by_creator ON invitations (group_id, created_by) WHERE status = 'pending';
+
+-- Cada link emitido, para los topes por hora. Va aparte, sin atarse al grupo
+-- ni a la invitación: si se contara en invitations, eliminar el grupo borraría
+-- la cuenta y se podría volver a empezar.
+CREATE TABLE invitation_log (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  created_by text NOT NULL,
+  group_id uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX invitation_log_by_creator ON invitation_log (created_by, created_at);
+CREATE INDEX invitation_log_by_group ON invitation_log (group_id, created_at);
+`,
+  },
 ];
 
 // Número cualquiera, fijo: el candado que impide que dos procesos apliquen el

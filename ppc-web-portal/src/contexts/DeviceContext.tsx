@@ -43,7 +43,10 @@ class NoSessionError extends Error {}
 
 const outputKey = (deviceId: string, outputId: number) => `${deviceId}:${outputId}`;
 
-export type LinkResult = { ok: true; name?: string } | { ok: false; error: string };
+export type LinkResult =
+  | { ok: true; name?: string }
+  // `groups`: quien vincula es dueña de varios grupos y tiene que elegir uno
+  | { ok: false; error: string; groups?: { id: string; name: string }[] };
 export type WriteResult = { ok: true } | { ok: false; error: string };
 
 interface DeviceContextType {
@@ -57,7 +60,8 @@ interface DeviceContextType {
   // Última orden fallida de cada salida (misma clave) -> mensaje. Se borra
   // sola, al reintentar, o si la placa termina reportando el estado pedido
   outputErrors: ReadonlyMap<string, string>;
-  linkDeviceByCode: (code: string) => Promise<LinkResult>;
+  // `groupId`: a qué grupo va la placa, si quien vincula es dueña de varios
+  linkDeviceByCode: (code: string, groupId?: string) => Promise<LinkResult>;
   unlinkDevice: (deviceId: string) => Promise<LinkResult>;
   // Token vigente del usuario, para leer de la nube lo que no está en este
   // contexto (el historial). null si no hay sesión utilizable ahora.
@@ -326,7 +330,10 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         if (fresh) res = await send(fresh);
       }
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) return { ok: false, error: data.error ?? `Error ${res.status}` };
+      if (!res.ok) {
+        const choose = data.code === 'choose_group' && Array.isArray(data.groups);
+        return { ok: false, error: data.error ?? `Error ${res.status}`, ...(choose ? { groups: data.groups } : {}) };
+      }
       lastSignatureRef.current = '';  // forzar a redibujar la lista
       await refresh();
       return { ok: true, name: data.name };
@@ -336,7 +343,7 @@ export const DeviceProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   }, [refresh, getToken, renew, sessionHelp]);
 
   const linkDeviceByCode = useCallback(
-    (code: string) => callLinkApi('POST', { code }), [callLinkApi]);
+    (code: string, groupId?: string) => callLinkApi('POST', groupId ? { code, groupId } : { code }), [callLinkApi]);
 
   const unlinkDevice = useCallback(async (deviceId: string): Promise<LinkResult> => {
     const device = devicesRef.current.find((d) => d.device_id === deviceId);

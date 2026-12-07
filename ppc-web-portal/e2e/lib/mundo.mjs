@@ -4,8 +4,14 @@
 // El portal se levanta apuntando a estas direcciones (ver correr.mjs); acá se
 // interceptan y se contesta lo que contestarían los servidores de verdad.
 // Cada prueba maneja el mundo a mano: mata la sesión, corta la red, etc.
-export const IDP = 'https://idp.prueba/auth/realms/ppc';
-export const OR_API = 'https://nube.prueba/api/ppc';
+//
+// Son las mismas direcciones donde la prueba de grupos levanta servidores de
+// verdad (e2e/lib/servidores.mjs): así un mismo portal sirve para todas. Acá
+// no hace falta que haya nada escuchando.
+export const PUERTO_NUBE = Number(process.env.PUERTO_NUBE ?? 4455);
+export const NUBE = `http://localhost:${PUERTO_NUBE}`;
+export const IDP = `${NUBE}/auth/realms/ppc`;
+export const OR_API = `${NUBE}/api/ppc`;
 export const CLIENT_ID = 'ppc-portal';
 export const SUB = 'usuario-de-prueba';
 export const DEVICE_ID = 'AABBCCDDEEFF';
@@ -33,6 +39,9 @@ export function createWorld() {
     board: { online: true, outputs: [false, false, false, false], lph: 4, drippers: 6, total: 0, startedAt: 0, last: null },
     writes: [],               // [nombre, valor]
     linkCalls: [],
+    // Los grupos de la cuenta. Uno solo y sin nadie más: «Mis placas» se ve sin encabezados
+    groups: [{ id: '0f2b6c1e-5a7d-4e3b-9c1a-2d4f6a8b0c1e', name: 'Placas de Prueba', role: 'owner', members: 1, boards: ['asset-prueba'] }],
+    groupsStatus: 200,        // otro valor: el servidor del portal falla al pedir los grupos
     history: null,            // (atributo, consulta) => puntos; lo pone la prueba de historial
     historyStatus: 200,       // otro valor: las consultas del historial fallan con ese estado
   };
@@ -198,6 +207,19 @@ export function createWorld() {
         return answer(200, world.history(decodeURIComponent(datapoint[1]), JSON.parse(request.postData())));
       }
       return answer(404, {});
+    });
+
+    // El servidor del portal (grupos)
+    await context.route(`${base}/api/groups**`, async (route) => {
+      const request = route.request();
+      if (!world.tokenValid(request.headers().authorization)) {
+        return route.fulfill({ status: 401, json: { error: 'Tu sesión venció, volvé a ingresar.' } });
+      }
+      if (world.groupsStatus !== 200) return route.fulfill({ status: world.groupsStatus, json: { error: 'No se pudo completar.' } });
+      if (request.method() === 'GET' && new URL(request.url()).pathname === '/api/groups') {
+        return route.fulfill({ json: { groups: world.groups } });
+      }
+      return route.fulfill({ status: 404, json: { error: 'No está simulado.' } });
     });
 
     // El servidor del portal (vincular / desvincular)

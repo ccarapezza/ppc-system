@@ -39,7 +39,7 @@ before(async () => {
   await migrate(db);
 });
 beforeEach(async () => {
-  await db.query('TRUNCATE groups, group_members, group_boards, revoked_links, meta CASCADE');
+  await db.query('TRUNCATE groups, group_members, group_boards, revoked_links, invitations, invitation_log, meta CASCADE');
   linker = fakeLinker();
   logs = [];
 });
@@ -312,7 +312,7 @@ test('si dos dueños se van a la vez, uno se queda', async () => {
 
 test('quitar a alguien le saca las placas en OpenRemote, también en modo report', async () => {
   for (const mode of ['report', 'apply']) {
-    await db.query('TRUNCATE groups, group_members, group_boards, revoked_links, meta CASCADE');
+    await db.query('TRUNCATE groups, group_members, group_boards, revoked_links, invitations, invitation_log, meta CASCADE');
     linker = fakeLinker();
     const groups = service(mode);
     const { groupId } = await groups.linkBoard(ana, 'p1');
@@ -335,7 +335,7 @@ test('quitar a alguien le saca las placas en OpenRemote, también en modo report
 
 test('si OpenRemote está caído al quitar a alguien, se completa solo cuando vuelve (en los dos modos)', async () => {
   for (const mode of ['report', 'apply']) {
-    await db.query('TRUNCATE groups, group_members, group_boards, revoked_links, meta CASCADE');
+    await db.query('TRUNCATE groups, group_members, group_boards, revoked_links, invitations, invitation_log, meta CASCADE');
     linker = fakeLinker();
     const groups = service(mode);
     const { groupId } = await groups.linkBoard(ana, 'p1');
