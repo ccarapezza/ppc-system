@@ -33,7 +33,7 @@ export async function startIdp({ port = 0 } = {}) {
     const now = Math.floor(Date.now() / 1000);
     return new SignJWT({
       typ: 'Bearer', azp: CLIENT_ID, scope: 'openid profile email',
-      email: user.email, name: user.name, given_name: user.givenName, preferred_username: user.email,
+      email: user.email, email_verified: user.verified !== false, name: user.name, given_name: user.givenName, preferred_username: user.email,
       ...claims,
     })
       .setProtectedHeader({ alg: 'RS256', kid: 'prueba', typ: 'JWT' })

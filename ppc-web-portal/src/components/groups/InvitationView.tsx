@@ -3,8 +3,10 @@
 // La página de una invitación: /invitacion#<token>.
 //
 // El token llega después del # (esa parte no viaja al servidor), se guarda en
-// la pestaña y se saca de la dirección. Así sigue estando al volver del
-// ingreso o del registro de Keycloak, que devuelven a esta página sin él.
+// este navegador y se saca de la dirección. Así sigue estando al volver del
+// ingreso o del registro de Keycloak, que devuelven a esta página sin él, y
+// también si la persona confirma su email desde el correo y sigue en otra
+// pestaña. Se olvida al usarlo, al salir de la cuenta o a las 24 horas.
 // Abrir el link no acepta nada: unirse es tocar el botón, con sesión.
 import Link from 'next/link';
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
@@ -13,27 +15,37 @@ import { useGroups } from '@/contexts/GroupContext';
 import type { Role } from '@/contexts/GroupContext';
 import { useSession } from '@/contexts/SessionContext';
 import { portalRequest } from '@/lib/portal-api';
-import { INVITATION_PATH, invitationToken } from '@/lib/session-core';
+import { INVITATION_PATH, INVITATION_TOKEN_KEY, invitationToken } from '@/lib/session-core';
 import { ROLE_CAN, ROLE_LABEL, dayLabel } from './labels';
 
 type Lookup =
   | { state: 'gone' }
-  | { state: 'pending'; group: string; role: Role; invitedBy: string; email: string; expiresAt: string; yours: boolean | null; member: boolean }
+  | {
+    state: 'pending'; group: string; role: Role; invitedBy: string; email: string; expiresAt: string;
+    yours: boolean | null; member: boolean; unverified?: boolean;
+  }
   | { state: 'expired'; invitedBy: string; expiredAt: string }
   | { state: 'accepted'; yours: boolean; group?: string };
 
-const TOKEN_KEY = 'ppc.invitacion';
+// Cuánto se recuerda en este navegador un link que no se terminó de usar
+const TOKEN_KEEP_MS = 24 * 60 * 60 * 1000;
 
-// El token del link que se abrió, o el que quedó guardado en esta pestaña
+// El token del link que se abrió, o el que quedó guardado en este navegador
 function readToken(): string | null {
   const fromLink = invitationToken(window.location.hash);
   try {
     if (fromLink) {
-      window.sessionStorage.setItem(TOKEN_KEY, fromLink);
+      window.localStorage.setItem(INVITATION_TOKEN_KEY, JSON.stringify({ token: fromLink, savedAt: Date.now() }));
       window.history.replaceState(null, '', INVITATION_PATH);
       return fromLink;
     }
-    return invitationToken(window.sessionStorage.getItem(TOKEN_KEY));
+    const saved: unknown = JSON.parse(window.localStorage.getItem(INVITATION_TOKEN_KEY) ?? 'null');
+    if (saved && typeof saved === 'object' && 'savedAt' in saved && 'token' in saved
+      && typeof saved.savedAt === 'number' && Date.now() - saved.savedAt < TOKEN_KEEP_MS) {
+      return invitationToken(saved.token);
+    }
+    forgetToken();
+    return null;
   } catch {
     // Sin almacenamiento: sirve mientras no se salga de la página
     return fromLink;
@@ -41,10 +53,10 @@ function readToken(): string | null {
 }
 
 // Cuando la invitación ya no tiene más recorrido (se usó, venció o no existe),
-// el token deja de estar guardado en la pestaña
+// el token deja de estar guardado
 function forgetToken() {
   try {
-    window.sessionStorage.removeItem(TOKEN_KEY);
+    window.localStorage.removeItem(INVITATION_TOKEN_KEY);
   } catch {
     // Sin almacenamiento no había nada guardado
   }
@@ -137,7 +149,7 @@ export function InvitationView() {
       return;
     }
     // Cambió mientras la miraba (la anularon, venció, la usaron): se muestra como quedó
-    if (['invitation_gone', 'invitation_used', 'invitation_expired', 'other_account'].includes(result.code ?? '')) {
+    if (['invitation_gone', 'invitation_used', 'invitation_expired', 'other_account', 'email_unverified'].includes(result.code ?? '')) {
       setView(null);
       void lookup();
       return;
@@ -146,6 +158,8 @@ export function InvitationView() {
   };
 
   const enter = (create: boolean, email: string) => login({ create, returnTo: INVITATION_PATH, loginHint: email });
+  // Keycloak le pide confirmar el email al volver a ingresar
+  const confirmEmail = (email: string) => login({ reauth: true, returnTo: INVITATION_PATH, loginHint: email });
   const switchAccount = () => {
     setLeaving(true);
     void logout({ returnTo: INVITATION_PATH });
@@ -267,6 +281,18 @@ export function InvitationView() {
               </div>
               {loginError && <p role="alert" className="mt-3 text-[14px] text-danger">{loginError}</p>}
             </>
+          ) : view.yours && view.unverified ? (
+            <div role="alert">
+              <p className="text-[16px] font-semibold">Falta confirmar tu email</p>
+              <p className="mt-1 text-[15px] leading-relaxed text-ink-soft">
+                Para unirte, PPC tiene que saber que <b className="[overflow-wrap:anywhere] font-semibold text-ink">{view.email}</b> es
+                tuyo. Entrá de nuevo y seguí el link del correo que te mandamos; después volvés acá.
+              </p>
+              <button type="button" onClick={() => void confirmEmail(view.email)} className="btn btn-primary mt-4">
+                Confirmar mi email
+              </button>
+              {loginError && <p className="mt-3 text-[14px] text-danger">{loginError}</p>}
+            </div>
           ) : view.yours ? (
             <>
               <button type="button" onClick={() => void join()} disabled={joining} className="btn btn-primary">

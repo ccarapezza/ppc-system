@@ -3,7 +3,9 @@
 // como lo vería quien lo recibe y se sigue su link. Nada sale de esta PC.
 //
 // Corre con su propio portal (el de las otras pruebas no tiene correo
-// configurado); lo demás es lo mismo que en la de grupos.
+// configurado); lo demás es lo mismo que en la de grupos. Con correo, el
+// Keycloak simulado verifica los emails, como el de producción: para unirse
+// hace falta el email verificado, y se puede invitar también como Dueño.
 import { join } from 'node:path';
 import { DESKTOP, LOAD, mail, MOBILE, panel, path, section, text, groupTools } from './lib/grupo.mjs';
 import { sleep, until } from './lib/mundo.mjs';
@@ -11,7 +13,7 @@ import { sleep, until } from './lib/mundo.mjs';
 export default async function run({ browser, base, out, servers, portalLog }) {
   const { keycloak, cloud, mail: mailbox } = servers;
   const shot = (page, name) => page.screenshot({ path: join(out, `correo-${name}.png`), fullPage: true });
-  const { ownerWithBoard, open, signIn, inviteFromPanel, seesBoard } = groupTools({ browser, base, servers });
+  const { api, ownerWithBoard, open, signIn, inviteFromPanel, seesBoard } = groupTools({ browser, base, servers });
 
   // La dueña, con el grupo abierto y lista para invitar
   async function ownerAtGroup(browserFor, account, groupId, options) {
@@ -91,12 +93,21 @@ export default async function run({ browser, base, out, servers, portalLog }) {
     check('el registro llega con el email del correo cargado', (await reader.locator('input[name=email]').inputValue()) === betoEmail);
     await reader.locator('input[name=nombre]').fill('Beto');
     await reader.getByRole('button', { name: 'Registrarme' }).click();
-    await reader.getByRole('button', { name: 'Unirme al grupo' }).click({ timeout: LOAD });
-    await reader.getByRole('heading', { name: 'Ya sos parte de «Placas de Ana»' }).waitFor({ timeout: 15000 });
+    // Keycloak le pide verificar el email y le manda un correo: lo abre en otra pestaña
+    await reader.getByRole('heading', { name: 'Verificá tu email' }).waitFor({ timeout: LOAD });
+    check('al registrarse, Keycloak le pide verificar el email antes de volver', path(reader) !== '/invitacion' && keycloak.account(betoEmail).verified === false);
+    const verifyLink = await reader.locator('#link-del-correo').getAttribute('href');
+    const tab = await reader.context().newPage();
+    await tab.goto(new URL(verifyLink, servers.base).href, { waitUntil: 'domcontentloaded', timeout: LOAD });
+    await tab.getByRole('button', { name: 'Unirme al grupo' }).waitFor({ timeout: LOAD });
+    check('con el link de verificación, la otra pestaña sigue en la invitación (el link quedó guardado en el navegador)', path(tab) === '/invitacion');
+    await tab.getByRole('button', { name: 'Unirme al grupo' }).click();
+    await tab.getByRole('heading', { name: 'Ya sos parte de «Placas de Ana»' }).waitFor({ timeout: 15000 });
+    check('ya unido, el link no queda guardado', (await tab.evaluate(() => window.localStorage.getItem('ppc.invitacion'))) === null);
     const beto = keycloak.account(betoEmail);
     check('queda en el grupo y vinculado a la placa en la nube', cloud.linked(beto.sub, board.id));
-    await reader.getByRole('link', { name: 'Ver las placas' }).click();
-    check('y ve la placa en «Mis placas»', await seesBoard(reader, board, 20000));
+    await tab.getByRole('link', { name: 'Ver las placas' }).click();
+    check('y ve la placa en «Mis placas»', await seesBoard(tab, board, 20000));
     check('unirse no manda más correos', (await mailbox.messages()).length === 1);
     check('el servidor no dejó escrito el link en ningún lado', !portalLog().includes(tokenOf(shown)));
   }));
@@ -136,7 +147,55 @@ export default async function run({ browser, base, out, servers, portalLog }) {
     check('el del segundo sí', await opens(second, 'Placas de Gabi'));
   }));
 
-  // 3 ── Va última: apaga el servidor de correo ────────────────────────────
+  // 3 ──────────────────────────────────────────────────────────────────────
+  reports.push(await open('Se invita como Dueño; una cuenta de antes, sin el email verificado, lo confirma y se une', async ({ check, browserFor }) => {
+    await mailbox.clear();
+    const { account: lola, board, groupId } = await ownerWithBoard('Lola');
+    const maraEmail = mail('mara');
+    const owner = await ownerAtGroup(browserFor, lola, groupId, DESKTOP);
+    const role = panel(owner).locator('#invite-role');
+    await role.waitFor({ timeout: 15000 });
+    check('con los emails verificados se elige el rol al invitar: Miembro o Dueño',
+      JSON.stringify(await role.locator('option').allInnerTexts()) === JSON.stringify(['Miembro', 'Dueño']) && (await role.inputValue()) === 'member');
+    await role.selectOption('owner');
+    const help = await text(panel(owner).locator('#invite-role-help'));
+    check('y dice qué puede hacer un dueño', help.includes('Entra como Dueño') && help.includes('También puede quitar a otros dueños, vos incluido.'), help);
+    const link = await inviteFromPanel(owner, maraEmail);
+    check('vuelve a Miembro para la próxima', (await role.inputValue()) === 'member');
+    const [sent] = await mailbox.waitFor(1);
+    check('el correo dice que entra como Dueño', sent.Text.includes('Entrás como Dueño'), sent.Text.match(/Entrás[^\n]*/)?.[0]);
+    check('y la pendiente figura como Dueño', (await text(pendingOf(owner))).includes('Dueño ·'));
+    await shot(owner, 'invitar-duenio');
+
+    // Mara tenía cuenta y sesión de antes de que se verificaran los emails
+    const mara = keycloak.addAccount({ email: maraEmail, givenName: 'Mara', verified: false });
+    keycloak.verifying = false;
+    const guest = await browserFor(MOBILE);
+    await signIn(guest, mara);
+    keycloak.verifying = true;
+    await guest.goto(link, { waitUntil: 'domcontentloaded', timeout: LOAD });
+    await guest.getByText('Falta confirmar tu email').waitFor({ timeout: LOAD });
+    check('con la cuenta invitada pero sin verificar, pide confirmar el email y no ofrece unirse',
+      (await guest.getByRole('button', { name: 'Unirme al grupo' }).count()) === 0 && (await guest.getByRole('button', { name: 'Confirmar mi email' }).isVisible()));
+    await shot(guest, 'confirmar-email');
+    const early = await api(mara, 'POST', '/api/invitations/accept', { token: tokenOf(link) });
+    check('el servidor tampoco la deja unirse', early.status === 403 && early.data.code === 'email_unverified', `${early.status} ${early.data.code}`);
+
+    await guest.getByRole('button', { name: 'Confirmar mi email' }).click();
+    await guest.locator('input[name=email]').waitFor({ timeout: LOAD });
+    check('«Confirmar mi email» vuelve a pedir el ingreso, con su email cargado',
+      keycloak.authorizeCalls.at(-1)?.prompt === 'login' && (await guest.locator('input[name=email]').inputValue()) === maraEmail);
+    await guest.getByRole('button', { name: 'Entrar' }).click();
+    await guest.getByRole('heading', { name: 'Verificá tu email' }).waitFor({ timeout: LOAD });
+    await guest.locator('#link-del-correo').click();
+    await guest.getByRole('button', { name: 'Unirme al grupo' }).click({ timeout: LOAD });
+    await guest.getByRole('heading', { name: 'Ya sos parte de «Placas de Lola»' }).waitFor({ timeout: 15000 });
+    const mine = await api(mara, 'GET', '/api/groups');
+    check('ya verificada, se une como Dueña', mine.data.groups?.[0]?.role === 'owner', JSON.stringify(mine.data.groups?.map((g) => g.role)));
+    check('y queda vinculada a la placa en la nube', cloud.linked(mara.sub, board.id));
+  }));
+
+  // 4 ── Va última: apaga el servidor de correo ────────────────────────────
   reports.push(await open('Si el servidor de correo no contesta, la invitación queda y se ofrece el link', async ({ check, browserFor }) => {
     const { account: irma, groupId } = await ownerWithBoard('Irma');
     const invited = mail('juan');

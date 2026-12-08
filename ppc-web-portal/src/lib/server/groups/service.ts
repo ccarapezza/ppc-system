@@ -4,7 +4,7 @@
 import type { Db, Queryable } from '../db.ts';
 import { GroupError, notFound, ownersOnly } from './errors.ts';
 import {
-  INVITABLE_ROLES, LIMITS, can, canChangeRole, canLeave, cleanName, defaultGroupName, displayName, isRole, isUuid, sameEmail,
+  LIMITS, can, canChangeRole, canLeave, cleanName, defaultGroupName, displayName, invitableRoles, isRole, isUuid, sameEmail,
   typedEmail,
 } from './rules.ts';
 import type { Role } from './rules.ts';
@@ -20,6 +20,8 @@ export interface Person {
   email: string;
   name: string;
   givenName: string;
+  // Keycloak comprobó que la persona lee esa casilla
+  emailVerified?: boolean;
 }
 
 // El correo de una invitación. Lo manda quien implemente este puerto (SMTP);
@@ -44,6 +46,10 @@ export interface GroupDeps {
   linker: LinkerPort;
   mode: SyncMode;
   mail?: MailPort;
+  // Keycloak verifica los emails de las cuentas (va junto con el correo): para
+  // unirse a un grupo hace falta el email verificado, y se puede invitar
+  // también como dueño
+  verifiedEmails?: boolean;
   log?: (line: string) => void;
 }
 
@@ -102,6 +108,8 @@ export type InvitationLookup =
     yours: boolean | null;
     // Esa cuenta ya está en el grupo
     member: boolean;
+    // Es la cuenta invitada, pero antes de unirse tiene que confirmar su email
+    unverified: boolean;
   }
   | { state: 'expired'; invitedBy: string; expiredAt: string }
   // `group` sólo para quien la usó
@@ -171,6 +179,7 @@ const noInvitation = () => new GroupError(404, 'no_invitation', 'Esa invitación
 const invitationUsed = () => new GroupError(409, 'invitation_used', 'Esta invitación ya se usó.');
 const invitationExpired = () => new GroupError(410, 'invitation_expired', 'Esta invitación venció. Pedile a quien te invitó que te mande otra.');
 const otherAccount = () => new GroupError(403, 'other_account', 'Esta invitación es para otro email. Entrá con esa cuenta para unirte.');
+const unverifiedEmail = () => new GroupError(403, 'email_unverified', 'Para unirte, primero confirmá tu email con el correo que te manda PPC.');
 const badName = () => new GroupError(400, 'bad_name', `El nombre tiene que tener entre 1 y ${LIMITS.nameLength} letras, y no puede llevar links.`);
 
 export type GroupService = ReturnType<typeof createGroupService>;
@@ -178,6 +187,9 @@ export type GroupService = ReturnType<typeof createGroupService>;
 export function createGroupService(deps: GroupDeps) {
   const { db, linker } = deps;
   const log = deps.log ?? ((line: string) => console.log(`[grupos] ${line}`));
+  const verifiedEmails = deps.verifiedEmails === true;
+  // Si Keycloak verifica los emails, sólo vale el de una cuenta verificada
+  const emailOk = (person: Person) => !verifiedEmails || person.emailVerified === true;
 
   // ── Un cambio de vínculos por grupo a la vez ──────────────────────────────
   // En memoria: alcanza porque el portal es un solo proceso (como rateLimit).
@@ -533,11 +545,11 @@ export function createGroupService(deps: GroupDeps) {
 
   // ── Invitaciones ──────────────────────────────────────────────────────────
 
-  async function listInvitations(person: Person, rawGroupId: string): Promise<{ invitations: InvitationView[]; mail: boolean }> {
+  async function listInvitations(person: Person, rawGroupId: string): Promise<{ invitations: InvitationView[]; mail: boolean; roles: readonly Role[] }> {
     const groupId = groupIdOrFail(rawGroupId);
     await ownerOrFail(db, groupId, person.sub);
     const rows = await store.pendingInvitations(db, groupId, SHOW_EXPIRED_DAYS);
-    return { invitations: rows.map(invitationView), mail: Boolean(deps.mail) };
+    return { invitations: rows.map(invitationView), mail: Boolean(deps.mail), roles: invitableRoles(verifiedEmails) };
   }
 
   // Emite un link para ese email, dentro de una transacción que ya tomó el
@@ -595,7 +607,7 @@ export function createGroupService(deps: GroupDeps) {
     const email = typedEmail(rawEmail);
     if (!email) throw new GroupError(400, 'bad_email', 'Revisá el email: no parece una dirección válida.');
     if (!isRole(rawRole)) throw new GroupError(400, 'bad_role', 'El rol tiene que ser dueño o miembro.');
-    if (!INVITABLE_ROLES.includes(rawRole)) {
+    if (!invitableRoles(verifiedEmails).includes(rawRole)) {
       throw new GroupError(400, 'owner_by_invitation', 'Se invita como miembro. Cuando la persona ya esté en el grupo, la podés pasar a dueño.');
     }
     const issued = await db.transaction(async (tx) => {
@@ -667,6 +679,7 @@ export function createGroupService(deps: GroupDeps) {
       expiresAt: invitation.expires_at.toISOString(),
       yours: person ? sameEmail(person.email, invitation.email) : null,
       member: person ? (await store.membership(db, invitation.group_id, person.sub)) !== null : false,
+      unverified: person !== null && sameEmail(person.email, invitation.email) && !emailOk(person),
     };
   }
 
@@ -688,6 +701,7 @@ export function createGroupService(deps: GroupDeps) {
       if (!(await inviterStillOwner(db, found))) throw invitationGone();
       if (found.expired) throw invitationExpired();
       if (!sameEmail(person.email, found.email)) throw otherAccount();
+      if (!emailOk(person)) throw unverifiedEmail();
     }
 
     const joined = await db.transaction(async (tx) => {
@@ -702,6 +716,7 @@ export function createGroupService(deps: GroupDeps) {
       if (!(await inviterStillOwner(tx, invitation))) throw invitationGone();
       if (invitation.expired) throw invitationExpired();
       if (!sameEmail(person.email, invitation.email)) throw otherAccount();
+      if (!emailOk(person)) throw unverifiedEmail();
       if (mine) {
         // Ya estaba (se sumó por otro lado): la invitación queda usada y nada más
         await store.markAccepted(tx, invitation.id, person.sub);

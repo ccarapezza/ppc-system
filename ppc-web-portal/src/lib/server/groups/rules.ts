@@ -8,13 +8,16 @@ export function isRole(value: unknown): value is Role {
   return value === 'owner' || value === 'member';
 }
 
-// Con qué rol se puede invitar: por ahora, sólo como miembro. Los emails de las
-// cuentas no están verificados, así que si el link de alguien que todavía no
-// tiene cuenta cae en otras manos, esa persona puede registrarse con ese email
-// y entrar. Como miembro, la dueña la ve en el grupo y la quita; como dueño
-// podría quitarla a ella y quedarse con las placas. A quien ya entró se lo
-// pasa a dueño desde el grupo.
-export const INVITABLE_ROLES: readonly Role[] = ['member'];
+// Con qué rol se puede invitar. Si Keycloak no verifica los emails de las
+// cuentas, sólo como miembro: si el link de alguien que todavía no tiene cuenta
+// cae en otras manos, esa persona puede registrarse con ese email y entrar.
+// Como miembro, la dueña la ve en el grupo y la quita; como dueño podría
+// quitarla a ella y quedarse con las placas. A quien ya entró se lo pasa a
+// dueño desde el grupo. Con los emails verificados, el link sólo le sirve a
+// quien lee esa casilla, y se puede invitar con cualquiera de los dos roles.
+export function invitableRoles(verifiedEmails: boolean): readonly Role[] {
+  return verifiedEmails ? ['member', 'owner'] : ['member'];
+}
 
 export const LIMITS = {
   // Letras de un nombre de grupo

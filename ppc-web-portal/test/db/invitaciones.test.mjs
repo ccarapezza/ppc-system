@@ -70,7 +70,7 @@ test('invitar deja una invitación pendiente; en la base queda el hash y no el t
   const [row] = await rows('SELECT * FROM invitations');
   assert.equal(row.token_hash, hashToken(issued.token));
   assert.equal(JSON.stringify(row).includes(issued.token), false);
-  assert.deepEqual(await groups.listInvitations(ana, groupId), { invitations: [issued.invitation], mail: false });
+  assert.deepEqual(await groups.listInvitations(ana, groupId), { invitations: [issued.invitation], mail: false, roles: ['member'] });
   // Invitar no suma a nadie ni toca OpenRemote
   assert.equal((await groups.listMembers(ana, groupId)).length, 1);
   assert.deepEqual(linker.all(), ['u-ana p1']);
@@ -85,6 +85,45 @@ test('el email y el rol se revisan', async () => {
   await fails(groups.invite(ana, groupId, beto.email, 'admin'), 'bad_role', 400);
   assert.equal(await count('SELECT count(*)::int AS n FROM invitations'), 0);
   assert.equal(await count('SELECT count(*)::int AS n FROM invitation_log'), 0);
+});
+
+test('con emails verificados se invita también como dueño, y unirse pide el email verificado', async () => {
+  const groups = service({ verifiedEmails: true });
+  const groupId = await anaWithBoard(groups);
+  assert.deepEqual([...(await groups.listInvitations(ana, groupId)).roles], ['member', 'owner']);
+  const { token } = await groups.invite(ana, groupId, beto.email, 'owner');
+
+  // La cuenta invitada, sin el email verificado: ve la invitación pero no se une
+  const unverified = { ...beto, emailVerified: false };
+  const seen = await groups.lookupInvitation(token, unverified);
+  assert.equal(seen.state, 'pending');
+  assert.equal(seen.role, 'owner');
+  assert.equal(seen.yours, true);
+  assert.equal(seen.unverified, true);
+  await fails(groups.acceptInvitation(unverified, token), 'email_unverified', 403);
+  assert.equal(await count("SELECT count(*)::int AS n FROM invitations WHERE status = 'pending'"), 1);
+  assert.equal(await count('SELECT count(*)::int AS n FROM group_members'), 1);
+
+  // Otra cuenta sigue viendo que no es para ella (no que le falta verificar)
+  const other = { ...caro, emailVerified: false };
+  assert.equal((await groups.lookupInvitation(token, other)).unverified, false);
+  await fails(groups.acceptInvitation(other, token), 'other_account', 403);
+
+  // Ya verificado, se une como dueño
+  const verified = { ...beto, emailVerified: true };
+  assert.equal((await groups.lookupInvitation(token, verified)).unverified, false);
+  assert.deepEqual(await groups.acceptInvitation(verified, token), { groupId, group: 'Placas de Ana', role: 'owner', already: false });
+  assert.deepEqual(linker.owners('p1'), [ana.sub, beto.sub].sort());
+});
+
+test('sin emails verificados, que la cuenta no lo tenga verificado no cambia nada', async () => {
+  const groups = service();
+  const groupId = await anaWithBoard(groups);
+  assert.deepEqual([...(await groups.listInvitations(ana, groupId)).roles], ['member']);
+  const { token } = await groups.invite(ana, groupId, beto.email, 'member');
+  const unverified = { ...beto, emailVerified: false };
+  assert.equal((await groups.lookupInvitation(token, unverified)).unverified, false);
+  assert.equal((await groups.acceptInvitation(unverified, token)).already, false);
 });
 
 test('como dueña no se invita: se entra como miembro y se pasa a dueña después', async () => {
@@ -236,7 +275,7 @@ test('abrir el link muestra la invitación y no acepta nada', async () => {
   const { token, invitation } = await groups.invite(ana, groupId, beto.email, 'member');
   const expected = {
     state: 'pending', group: 'Indoor', role: 'member', invitedBy: 'Ana Prueba', email: beto.email,
-    expiresAt: invitation.expiresAt, yours: null, member: false,
+    expiresAt: invitation.expiresAt, yours: null, member: false, unverified: false,
   };
   assert.deepEqual(await groups.lookupInvitation(token, null), expected);
   assert.deepEqual(await groups.lookupInvitation(token, beto), { ...expected, yours: true });

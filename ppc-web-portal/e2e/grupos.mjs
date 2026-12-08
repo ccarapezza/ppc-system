@@ -181,7 +181,7 @@ export default async function run({ browser, base, out, servers }) {
     await page.getByRole('heading', { name: 'Ya sos parte de «Placas de Dora»' }).waitFor({ timeout: 15000 });
     await page.getByRole('link', { name: 'Ver las placas' }).click();
     check('ve la placa del grupo', await seesBoard(page, board, 20000));
-    check('el link ya usado no queda guardado en la pestaña', (await page.evaluate(() => window.sessionStorage.getItem('ppc.invitacion'))) === null);
+    check('el link ya usado no queda guardado en el navegador', (await page.evaluate(() => window.localStorage.getItem('ppc.invitacion'))) === null);
     // Dora la pasa a dueña, ya dentro del grupo
     const promoted = await api(dora, 'PATCH', `/api/groups/${groupId}/members/${eva.sub}`, { role: 'owner' });
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -221,7 +221,7 @@ export default async function run({ browser, base, out, servers }) {
       await until(async () => (await panel(owner).getByText('Invitaciones pendientes').count()) === 0
         && (await panel(owner).getByTestId('link-invitacion').count()) === 0, 10000));
     check('anulada: el link dice que no existe o ya no sirve', await opens(first, 'Esta invitación no existe o ya no sirve'));
-    check('y el link que ya no sirve no queda guardado en la pestaña', (await guest.evaluate(() => window.sessionStorage.getItem('ppc.invitacion'))) === null);
+    check('y el link que ya no sirve no queda guardado en el navegador', (await guest.evaluate(() => window.localStorage.getItem('ppc.invitacion'))) === null);
     await shot(guest, 'invitacion-anulada');
 
     const second = await inviteFromPanel(owner, invited);

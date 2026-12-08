@@ -84,6 +84,8 @@ export function GroupPanel({ group, focusInvite, onClose, onOpenGroup, onNotice 
   const [members, setMembers] = useState<Member[] | null>(null);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [mailOn, setMailOn] = useState(false);
+  // Con qué rol se puede invitar: también como dueño sólo si se verifican los emails
+  const [roles, setRoles] = useState<Role[]>(['member']);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Confirming | null>(null);
@@ -93,7 +95,7 @@ export function GroupPanel({ group, focusInvite, onClose, onOpenGroup, onNotice 
   const load = useCallback(async () => {
     const [people, pending] = await Promise.all([
       request<{ members: Member[] }>('GET', `${base}/members`),
-      isOwner ? request<{ invitations: Invitation[]; mail: boolean }>('GET', `${base}/invitations`) : null,
+      isOwner ? request<{ invitations: Invitation[]; mail: boolean; roles?: Role[] }>('GET', `${base}/invitations`) : null,
     ]);
     if (!people.ok) {
       setLoadError(people.error);
@@ -104,6 +106,7 @@ export function GroupPanel({ group, focusInvite, onClose, onOpenGroup, onNotice 
     if (pending?.ok) {
       setInvitations(pending.data.invitations);
       setMailOn(pending.data.mail);
+      setRoles(pending.data.roles?.length ? pending.data.roles : ['member']);
     }
   }, [base, isOwner, request]);
 
@@ -132,13 +135,16 @@ export function GroupPanel({ group, focusInvite, onClose, onOpenGroup, onNotice 
 
   // ── Invitar ──
   const [email, setEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<Role>('member');
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [issued, setIssued] = useState<Issued | null>(null);
   useEffect(() => {
     setIssued(null);
     setInviteError(null);
     setEmail('');
+    setInviteRole('member');
   }, [group.id]);
+  const role: Role = roles.includes(inviteRole) ? inviteRole : 'member';
 
   const showIssued = (answer: IssuedAnswer) => {
     setIssued({ email: answer.invitation.email, token: answer.token, expiresAt: answer.invitation.expiresAt, mail: answer.mail });
@@ -150,7 +156,7 @@ export function GroupPanel({ group, focusInvite, onClose, onOpenGroup, onNotice 
     if (busy || !email.trim()) return;
     setBusy('invite');
     setInviteError(null);
-    const result = await request<IssuedAnswer>('POST', `${base}/invitations`, { email, role: 'member' });
+    const result = await request<IssuedAnswer>('POST', `${base}/invitations`, { email, role });
     setBusy(null);
     if (!result.ok) {
       setInviteError(result.error);
@@ -158,6 +164,7 @@ export function GroupPanel({ group, focusInvite, onClose, onOpenGroup, onNotice 
       return;
     }
     setEmail('');
+    setInviteRole('member');
     showIssued(result.data);
   };
 
@@ -418,13 +425,32 @@ export function GroupPanel({ group, focusInvite, onClose, onOpenGroup, onNotice 
                       aria-describedby={inviteError ? 'invite-error' : 'invite-role-help'}
                       className={`${fieldClass} min-w-0 flex-1`}
                     />
+                    {roles.length > 1 && (
+                      <>
+                        <label className="sr-only" htmlFor="invite-role">Rol con que entra</label>
+                        <select
+                          id="invite-role"
+                          value={role}
+                          disabled={busy !== null}
+                          onChange={(event) => setInviteRole(event.target.value as Role)}
+                          aria-describedby="invite-role-help"
+                          className={fieldClass}
+                        >
+                          {roles.map((option) => (
+                            <option key={option} value={option}>{ROLE_LABEL[option]}</option>
+                          ))}
+                        </select>
+                      </>
+                    )}
                     <button type="submit" disabled={busy !== null || !email.trim()} className="btn btn-primary">
                       {busy === 'invite' ? 'Invitando…' : 'Invitar'}
                     </button>
                   </div>
                   <p id="invite-role-help" className="mt-2 text-[13px] leading-relaxed text-ink-soft">
-                    Entra como <span className="font-semibold text-ink">{ROLE_LABEL.member}</span>: {ROLE_CAN.member.charAt(0).toLowerCase()}{ROLE_CAN.member.slice(1)}{' '}
-                    Cuando ya esté en el grupo, la podés pasar a {ROLE_LABEL.owner} desde «Personas».
+                    Entra como <span className="font-semibold text-ink">{ROLE_LABEL[role]}</span>: {ROLE_CAN[role].charAt(0).toLowerCase()}{ROLE_CAN[role].slice(1)}{' '}
+                    {roles.length > 1
+                      ? role === 'owner' ? 'También puede quitar a otros dueños, vos incluido.' : ''
+                      : `Cuando ya esté en el grupo, la podés pasar a ${ROLE_LABEL.owner} desde «Personas».`}
                   </p>
                   {inviteError && <p id="invite-error" role="alert" className="mt-2 text-[14px] text-danger">{inviteError}</p>}
                 </form>

@@ -16,7 +16,7 @@ No cambian el firmware ni la página de la placa. Cambian el portal, su servidor
 |---|---|---|---|
 | 1 | Nombre del concepto | **Grupo** | «Cultivo» o «Espacio»: más propios del rubro, pero atan el grupo a un lugar |
 | 2 | Roles | **Dueño** y **Miembro** (ve y controla) | Sumar **Sólo ver**: ver la sección 9, es un cambio aparte |
-| 3 | A quién le sirve el link | **Sólo a la cuenta con el email invitado**. Mientras los emails no estén verificados, eso protege del todo sólo si esa dirección ya tiene cuenta (ver la sección 14) | Link libre: entra quien lo tenga, aunque lo hayan reenviado |
+| 3 | A quién le sirve el link | **Sólo a la cuenta con el email invitado**. Con correo, Keycloak verifica los emails y unirse lo exige; sin correo, eso protege del todo sólo si esa dirección ya tiene cuenta (ver la sección 14) | Link libre: entra quien lo tenga, aunque lo hayan reenviado |
 | 4 | Servicio de correo | Uno de correo transaccional con SMTP. Falta elegirlo, abrir la cuenta y cargar los registros DNS que pida en `cc-lab.space`. Mientras tanto, y siempre como respaldo, el dueño copia el link y lo manda por donde quiera | Quedarse sólo con «Copiar link» |
 | 5 | «Olvidé mi contraseña» | **Se activa**, con el mismo servicio de correo | Dejarlo como hoy (no existe) |
 
@@ -78,7 +78,9 @@ Lo que cambia para las placas:
 
 - Sirve **una vez** y vence a los **7 días**.
 - Es para el email invitado: se une sólo la cuenta que tiene ese email (decisión 3). Con otra cuenta abierta, la página lo explica y ofrece salir. La comparación es estricta: un email que se ve igual pero no lo es (con un espacio invisible, o con letras de otro alfabeto) no pasa.
-- **El link es personal.** Cuando viaja por correo, tenerlo prueba que la casilla es de quien acepta. Con «Copiar link» no: como los emails de las cuentas no están verificados, si esa dirección todavía no tiene cuenta, quien consiga el link puede registrarse con ella y entrar. Por eso el portal pide mandarlo en un mensaje privado, y por eso **se invita sólo como Miembro**: a un miembro la dueña lo ve en el grupo y lo quita; un dueño podría quitarla a ella.
+- **El link es personal.** Por eso el portal pide mandarlo en un mensaje privado.
+- **Con correo, unirse exige el email verificado.** Keycloak verifica el email de cada cuenta (al registrarse, o al próximo ingreso si la cuenta es de antes) y el portal no deja unirse a una cuenta sin verificar: le pide confirmar su email y la devuelve a la invitación. Así el link sólo le sirve a quien lee esa casilla, y la dueña elige el rol al invitar: **Miembro** o **Dueño**.
+- **Sin correo, se invita sólo como Miembro.** Como los emails no se verifican, si la dirección invitada todavía no tiene cuenta, quien consiga el link puede registrarse con ella y entrar. A un miembro la dueña lo ve en el grupo y lo quita; un dueño podría quitarla a ella. A Dueño se pasa después, desde «Personas».
 - La dueña puede **anularla** o **reenviarla**. Reenviar genera un link nuevo y deja sin efecto el anterior. Sin correo configurado, el botón se llama **Link nuevo** y hace lo mismo: como el link no se guarda, es la forma de volver a tenerlo.
 - Si quien invitó deja de ser dueño del grupo (lo pasan a miembro, lo quitan o sale), sus invitaciones pendientes quedan anuladas.
 - Invitar dos veces al mismo email reemplaza la invitación pendiente. Invitar a quien ya está en el grupo avisa que ya está.
@@ -157,7 +159,8 @@ Datos, en una base nueva (`ppc_portal`) dentro del PostgreSQL que ya existe:
 - Al seguirlo se cierran las demás sesiones de la cuenta, así quien hubiera entrado con la clave vieja queda afuera. Keycloak sólo las cierra si lo pide el formulario de clave nueva, y el de OpenRemote no lo pide: se hace con un paso agregado al final del flujo de recuperación. Pedir el correo no cierra nada.
 - Para un email que no tiene cuenta, la pantalla contesta lo mismo y no se manda nada.
 - El correo es propio, en español y con el aspecto del de las invitaciones (`infra/openremote/deployment/keycloak/themes/openremote/email`): reemplaza al de OpenRemote, que está en inglés.
-- Todo lo configura `infra/openremote/poc/setup_keycloak.py`; sin datos de correo, la recuperación queda desactivada.
+- **Verificación de email** (con correo): al registrarse, Keycloak pide nombre y email, manda un correo para confirmarlo y, al seguir el link, pide elegir la contraseña. Una cuenta de antes, sin verificar, lo confirma en su próximo ingreso. El link sirve 24 horas y el correo es propio, como el de recuperación. El portal lee `email_verified` del token: con correo, unirse a un grupo lo exige.
+- Todo lo configura `infra/openremote/poc/setup_keycloak.py`; sin datos de correo, la recuperación y la verificación quedan desactivadas.
 
 ## 8. Correo y VPS
 
@@ -210,7 +213,8 @@ Rol «sólo ver» y permisos por placa dentro de un grupo · avisos por correo q
 
 ## 14. Límites conocidos
 
-- Los emails de las cuentas no están verificados. Mientras sea así, el link de una invitación hay que cuidarlo: si la dirección invitada todavía no tiene cuenta, quien lo consiga puede registrarse con ella y entrar al grupo (como Miembro, que es como se invita). Se resuelve cuando haya correo: verificación de email en Keycloak y exigirla al aceptar. Está propuesto para la etapa 4; recién ahí conviene volver a invitar directamente como Dueño.
+- Sin correo configurado, los emails de las cuentas no se verifican: el link de una invitación hay que cuidarlo, porque si la dirección invitada todavía no tiene cuenta, quien lo consiga puede registrarse con ella y entrar al grupo (como Miembro, que es como se invita sin correo). Con correo, Keycloak verifica los emails y unirse lo exige.
+- Con la verificación, Keycloak pide la contraseña **después** de confirmar el email (así lo hace la 26.7.5 y lo recomienda). Si la persona abre el link del correo en otro navegador, elige la contraseña ahí y termina en una pantalla de Keycloak («Cuenta actualizada»): para unirse, vuelve a abrir la invitación e ingresa.
 - Keycloak no pone tope a cuántas veces se puede pedir el correo de recuperación para una dirección: alguien puede hacerle llegar varios a otra persona. Si esa persona no sigue el link, no cambia nada.
 - Una placa de segunda mano sigue en el grupo de quien la tenía hasta que la desvincule.
 - Los grupos quedan en el mismo PostgreSQL que todo lo demás, que hoy no tiene respaldo automático.

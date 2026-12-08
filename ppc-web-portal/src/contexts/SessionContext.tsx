@@ -19,7 +19,7 @@ import React, {
 } from 'react';
 import type { User } from 'oidc-client-ts';
 import { USER_STORAGE_PREFIX, getUserManager, hasAuthParams } from '@/lib/auth';
-import { backoffMs, classifyRenewError, sanitizeReturnTo, secondsLeft } from '@/lib/session-core';
+import { INVITATION_PATH, INVITATION_TOKEN_KEY, backoffMs, classifyRenewError, sanitizeReturnTo, secondsLeft } from '@/lib/session-core';
 
 export type SessionStatus = 'loading' | 'anonymous' | 'ok' | 'recovering' | 'expired';
 
@@ -38,6 +38,9 @@ export interface LoginOptions {
   replace?: boolean;
   // Email con el que la pantalla de Keycloak llega cargada
   loginHint?: string;
+  // Pide la clave aunque la sesión de Keycloak siga viva (así Keycloak vuelve a
+  // revisar la cuenta: por ejemplo, si le falta confirmar el email)
+  reauth?: boolean;
 }
 
 export interface LogoutOptions {
@@ -286,13 +289,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(id);
   }, [status, getToken]);
 
-  const login = useCallback(async ({ create, returnTo, replace, loginHint }: LoginOptions = {}) => {
+  const login = useCallback(async ({ create, returnTo, replace, loginHint, reauth }: LoginOptions = {}) => {
     setLoginError(null);
     try {
       await getUserManager().signinRedirect({
         state: { returnTo: sanitizeReturnTo(returnTo) ?? '/devices' },
         redirectMethod: replace ? 'replace' : 'assign',
-        ...(create ? { prompt: 'create' } : {}),
+        ...(create ? { prompt: 'create' } : reauth ? { prompt: 'login' } : {}),
         ...(loginHint ? { login_hint: loginHint } : {}),
       });
     } catch (err) {
@@ -307,6 +310,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const after = sanitizeReturnTo(returnTo);
     try {
       if (after) window.sessionStorage.setItem(AFTER_LOGOUT_KEY, after);
+      // El link de una invitación queda guardado sólo si se sale para entrar
+      // con la cuenta invitada
+      if (after !== INVITATION_PATH) window.localStorage.removeItem(INVITATION_TOKEN_KEY);
     } catch { /* sin almacenamiento: vuelve al inicio */ }
     try {
       await getUserManager().signoutRedirect();

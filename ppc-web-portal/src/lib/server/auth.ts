@@ -13,6 +13,8 @@ export interface AuthUser {
   email: string;
   name: string;
   givenName: string;
+  // Keycloak comprobó que la persona lee esa casilla
+  emailVerified: boolean;
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -46,5 +48,6 @@ export async function requireUser(request: Request): Promise<AuthUser> {
     email: text(payload.email),
     name: text(payload.name).trim(),
     givenName: text(payload.given_name).trim(),
+    emailVerified: payload.email_verified === true,
   };
 }

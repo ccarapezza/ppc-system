@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  INVITABLE_ROLES, LIMITS, can, canChangeRole, canLeave, cleanEmail, cleanName, defaultGroupName, displayName, isRole, isUuid,
+  LIMITS, can, canChangeRole, canLeave, cleanEmail, cleanName, defaultGroupName, displayName, invitableRoles, isRole, isUuid,
   sameEmail, typedEmail,
 } from '../src/lib/server/groups/rules.ts';
 import { diffBoard, groupLinks, isRejection, mergeDiffs, parseSyncMode, removable } from '../src/lib/server/groups/sync.ts';
@@ -193,8 +193,9 @@ test('un email con espacios alrededor no es el de la cuenta: para Keycloak es ot
   }
 });
 
-test('se invita sólo como miembro', () => {
-  assert.deepEqual([...INVITABLE_ROLES], ['member']);
+test('sin emails verificados se invita sólo como miembro; con ellos, también como dueño', () => {
+  assert.deepEqual([...invitableRoles(false)], ['member']);
+  assert.deepEqual([...invitableRoles(true)], ['member', 'owner']);
 });
 
 test('lo que no tiene forma de email no se invita', () => {

@@ -8,7 +8,11 @@
 // allá: /auth es Keycloak y /api es OpenRemote.
 //
 // Con `mail` se suma un servidor de correo de prueba (Mailpit, en Docker) y el
-// portal queda configurado para mandar por él: nada sale de esta PC.
+// portal queda configurado para mandar por él: nada sale de esta PC. Con
+// correo, este Keycloak además verifica los emails como el de producción con
+// setup_keycloak.py: una cuenta nueva o sin verificar ve «Verificá tu email»
+// antes de volver al portal, y el link «del correo» está en esa pantalla
+// (#link-del-correo), para abrirlo en otra pestaña.
 import { decodeJwt } from 'jose';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -61,11 +65,15 @@ export async function startServers({ mail = false, portalUrl } = {}) {
   const codes = new Map();      // código de un solo uso -> sub
   const refreshes = new Map();  // refresh token -> sub
   const bySub = (sub) => [...accounts.values()].find((account) => account.sub === sub);
+  const tickets = new Map();    // link de verificación -> { sub, redirectUri, state }
   const keycloak = {
     authorizeCalls: [],         // { prompt, loginHint }
-    // Crea una cuenta como si la persona ya se hubiera registrado
-    addAccount({ email, givenName, family = 'Prueba' }) {
-      const account = { sub: randomUUID(), email: email.toLowerCase(), givenName, name: `${givenName} ${family}` };
+    // Verifica los emails (con correo, como producción). Se puede apagar para
+    // simular una sesión de antes de activarla
+    verifying: mail,
+    // Crea una cuenta como si la persona ya se hubiera registrado (y verificado su email)
+    addAccount({ email, givenName, family = 'Prueba', verified = true }) {
+      const account = { sub: randomUUID(), email: email.toLowerCase(), givenName, name: `${givenName} ${family}`, verified };
       accounts.set(account.email, account);
       return account;
     },
@@ -85,7 +93,7 @@ export async function startServers({ mail = false, portalUrl } = {}) {
       // La librería del navegador lee el id_token sin verificar su firma
       id_token: `${plain({ alg: 'none' })}.${plain({
         sub: account.sub, iss: idp.issuer, aud: CLIENT_ID, iat: now, exp: now + 300,
-        email: account.email, name: account.name, given_name: account.givenName,
+        email: account.email, email_verified: account.verified !== false, name: account.name, given_name: account.givenName,
       })}.firma`,
       token_type: 'Bearer',
       scope: 'openid profile email',
@@ -112,6 +120,18 @@ export async function startServers({ mail = false, portalUrl } = {}) {
       ${create ? '<p><label>Nombre <input name="nombre"></label></p>' : ''}
       <p><button type="submit">${create ? 'Registrarme' : 'Entrar'}</button></p>
     </form>`);
+  // Lo que muestra Keycloak a una cuenta que tiene que verificar su email: le
+  // manda un correo con un link que, al abrirlo, verifica y sigue el ingreso
+  const verifyPage = (res, { account, redirectUri, state }) => {
+    const ticket = `verificar-${randomUUID()}`;
+    tickets.set(ticket, { sub: account.sub, redirectUri, state });
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Set-Cookie': `sso=${account.sub}; Path=/auth; HttpOnly` });
+    res.end(`<!doctype html><html lang="es"><meta charset="utf-8"><title>Verificá tu email</title><body style="font-family:sans-serif;padding:2rem">
+      <h1>Verificá tu email</h1>
+      <p>Te mandamos un correo a ${escape(account.email)} con un link para verificarlo.</p>
+      <p><a id="link-del-correo" href="${OIDC}/auth/verificar?t=${encodeURIComponent(ticket)}">(el link del correo)</a></p>`);
+  };
+  const needsVerifying = (account) => keycloak.verifying && account.verified === false;
 
   idp.handle(async (req, res, url) => {
     if (!url.pathname.startsWith(REALM)) return false;
@@ -132,10 +152,24 @@ export async function startServers({ mail = false, portalUrl } = {}) {
       keycloak.authorizeCalls.push({ prompt, loginHint });
       const redirectUri = url.searchParams.get('redirect_uri');
       const state = url.searchParams.get('state');
-      // Con la sesión de Keycloak viva vuelve solo; si no, muestra la pantalla
+      // Con la sesión de Keycloak viva vuelve solo (o pide verificar el
+      // email); si no, o si se pide la clave de nuevo, muestra la pantalla
       const sso = cookieOf(req);
-      if (prompt !== 'create' && sso && bySub(sso)) backTo(res, redirectUri, state, sso);
+      const live = prompt !== 'create' && prompt !== 'login' && sso && bySub(sso);
+      if (live && needsVerifying(live)) verifyPage(res, { account: live, redirectUri, state });
+      else if (live) backTo(res, redirectUri, state, sso);
       else form(res, { create: prompt === 'create', email: loginHint, redirectUri, state });
+      return true;
+    }
+    if (path === '/protocol/openid-connect/auth/verificar' && req.method === 'GET') {
+      const ticket = tickets.get(url.searchParams.get('t') ?? '');
+      tickets.delete(url.searchParams.get('t') ?? '');
+      const account = ticket && bySub(ticket.sub);
+      if (!account) html(res, 400, 'Link vencido', '<h1>Este link ya no sirve</h1>');
+      else {
+        account.verified = true;
+        backTo(res, ticket.redirectUri, ticket.state, account.sub);
+      }
       return true;
     }
     if (path === '/protocol/openid-connect/auth/entrar' && req.method === 'POST') {
@@ -152,8 +186,11 @@ export async function startServers({ mail = false, portalUrl } = {}) {
         again(problem);
         return true;
       }
-      account ??= keycloak.addAccount({ email, givenName: (fields.get('nombre') ?? '').trim() || email.split('@')[0] });
-      backTo(res, fields.get('redirect_uri'), fields.get('state'), account.sub);
+      account ??= keycloak.addAccount({
+        email, givenName: (fields.get('nombre') ?? '').trim() || email.split('@')[0], verified: !keycloak.verifying,
+      });
+      if (needsVerifying(account)) verifyPage(res, { account, redirectUri: fields.get('redirect_uri'), state: fields.get('state') });
+      else backTo(res, fields.get('redirect_uri'), fields.get('state'), account.sub);
       return true;
     }
     if (path === '/protocol/openid-connect/token' && req.method === 'POST') {

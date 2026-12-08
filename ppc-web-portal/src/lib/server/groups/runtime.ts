@@ -79,7 +79,12 @@ async function start(): Promise<GroupService> {
   }
   const mode = parseSyncMode(process.env.GROUPS_SYNC);
   const mail = mailer();
-  const service = createGroupService({ db, linker: { assetOwners, allLinks, linkAsset, unlinkAsset }, mode, ...(mail ? { mail } : {}) });
+  // Con correo, Keycloak verifica los emails (setup_keycloak.py le activa
+  // verifyEmail con los mismos datos SMTP): unirse a un grupo lo exige
+  if (mail) console.log('[grupos] con correo: para unirse a un grupo hace falta el email verificado, y se invita como Miembro o como Dueño');
+  const service = createGroupService({
+    db, linker: { assetOwners, allLinks, linkAsset, unlinkAsset }, mode, ...(mail ? { mail, verifiedEmails: true } : {}),
+  });
 
   void importAndCompare(service, mode);
   // Lo que quedó pendiente porque OpenRemote no respondía se completa solo

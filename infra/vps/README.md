@@ -79,8 +79,9 @@ grupos y placas hay y si los vínculos de OpenRemote coinciden con los grupos. `
 acceso: el corte queda anotado en la base y se cumple aunque OpenRemote no responda en ese momento.
 
 **Invitaciones:** quien invita ve el link una sola vez, al crearlo, y lo puede copiar para mandarlo en
-un mensaje privado (los emails de las cuentas no están verificados: quien tenga el link podría entrar
-en lugar de la persona invitada). En la base queda la huella de cada link, no el link: no se puede
+un mensaje privado. Sin correo, los emails de las cuentas no se verifican (quien tenga el link podría
+entrar en lugar de la persona invitada) y se invita sólo como Miembro; con correo, unirse exige el
+email verificado y se invita como Miembro o como Dueño. En la base queda la huella de cada link, no el link: no se puede
 recuperar, sólo emitir otro. Las invitaciones viejas se borran solas (las anuladas a la semana; las
 demás, a los dos meses de vencer).
 
@@ -96,24 +97,28 @@ registros (`server.sh logs portal`, líneas `[correo]`) si manda correo y por d�
 la clave no aparece. Si un envío falla, la invitación queda y la pantalla le avisa a quien invita
 para que mande el link a mano. `MAIL_MAX_PER_HOUR` (120) es el tope de correos por hora entre todos.
 
-**«Olvidé mi contraseña» (opcional):** usa los mismos datos SMTP. Con ellos en `infra/vps/.env`, y
-después de `deploy.sh`:
+**Correo de Keycloak: verificación de email y «Olvidé mi contraseña» (opcional):** usan los mismos
+datos SMTP. Con ellos en `infra/vps/.env`, y después de `deploy.sh`:
 
 ```bash
-ssh cc-lab-contabo /opt/ppc/src/infra/vps/server.sh restart keycloak   # sólo la primera vez
 infra/vps/admin.sh python3 infra/openremote/poc/setup_keycloak.py
 ```
 
-El script le pone al realm ese servicio de correo y activa «¿Has olvidado tu contraseña?» en la
-pantalla de ingreso; sin `SMTP_HOST` la deja desactivada. El link del correo sirve 30 minutos y una
-sola vez, y al seguirlo se cierran las demás sesiones de la cuenta: quien hubiera entrado con la
-clave vieja queda afuera. La clave SMTP queda guardada también en la base de Keycloak.
+El script le pone al realm ese servicio de correo, activa la verificación de email y «¿Has olvidado
+tu contraseña?» en la pantalla de ingreso; sin `SMTP_HOST` deja las dos desactivadas.
 
-El correo sale de `infra/openremote/deployment/keycloak/themes/openremote/email`, que reemplaza al
-de OpenRemote (en inglés y con su pie). Keycloak mira esa carpeta al arrancar: por eso el reinicio,
-la primera vez y cada vez que cambie la plantilla. Es un minuto en que nadie puede ingresar; las
-sesiones abiertas y las placas no se enteran. Sin el reinicio la recuperación anda igual, pero el
-correo llega con la plantilla de OpenRemote.
+- Verificación: al registrarse, Keycloak pide nombre y email, manda un correo para confirmarlo y
+  recién al seguir el link pide la contraseña. Las cuentas de antes lo confirman en su próximo
+  ingreso. El link sirve 24 horas. El portal exige el email verificado para unirse a un grupo.
+- Recuperación: el link sirve 30 minutos y una sola vez, y al seguirlo se cierran las demás sesiones
+  de la cuenta: quien hubiera entrado con la clave vieja queda afuera.
+- La clave SMTP queda guardada también en la base de Keycloak.
+
+Los correos salen de `infra/openremote/deployment/keycloak/themes/openremote/email`, que reemplaza a
+los de OpenRemote (en inglés y con su pie). Keycloak lee esa carpeta al arrancar: después de cambiar
+una plantilla o un texto hay que reiniciarlo (`ssh cc-lab-contabo /opt/ppc/src/infra/vps/server.sh
+restart keycloak`). Es un minuto en que nadie puede ingresar; las sesiones abiertas y las placas no
+se enteran.
 
 **Superusuario del PostgreSQL:** la imagen de OpenRemote lo crea con una clave de fábrica. `server.sh
 up` le pone la de `PG_SUPERUSER_PASSWORD` (`pg-superuser.sql`) antes de levantar Keycloak y
@@ -126,5 +131,5 @@ faltan menos de 30. Después: `server.sh certs` (el broker lo toma solo).
 ## Pendiente
 
 - Backups de la base y de los firmwares (pg_dump a R2). Incluye `ppc_portal`: si se pierde, el portal rearma un grupo por cuenta con las placas vinculadas en OpenRemote, pero no quién compartía con quién.
-- Verificación de email al registrarse: desactivada. Hasta que se active, el link de una invitación hay que mandarlo por un medio privado (ver `docs/grupos/spec.md`, «Límites conocidos»).
+- Verificación de email al registrarse: se activa con el correo (ver arriba). Hasta entonces, el link de una invitación hay que mandarlo por un medio privado (ver `docs/grupos/spec.md`, «Límites conocidos»).
 - Cloudflare Access delante de la consola de OpenRemote para el realm master.

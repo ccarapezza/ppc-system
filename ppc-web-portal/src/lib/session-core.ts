@@ -36,6 +36,8 @@ export function sanitizeReturnTo(value: unknown): string | null {
 }
 
 export const INVITATION_PATH = '/invitacion';
+// Donde queda guardado en este navegador el link de la invitación que se abrió
+export const INVITATION_TOKEN_KEY = 'ppc.invitacion';
 
 // El token de una invitación, tal como llega después del # del link
 export function invitationToken(hash: unknown): string | null {

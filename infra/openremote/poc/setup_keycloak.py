@@ -3,12 +3,15 @@
 
 Realm ppc:
   - lo crea si falta (por la API de OpenRemote, que arma sus clientes y roles);
-  - registro abierto con el email como usuario, sin verificación de email;
-  - «Olvidé mi contraseña»: activado si el .env tiene los datos del correo
-    (los mismos SMTP_* con que el portal manda las invitaciones), y con
-    ellos queda configurado el correo del realm. Sin esos datos, desactivado.
-    El link del correo sirve 30 minutos y al seguirlo se cierran las demás
-    sesiones de la cuenta. La plantilla del correo está en
+  - registro abierto con el email como usuario;
+  - correo del realm, verificación de email y «Olvidé mi contraseña»:
+    activados si el .env tiene los datos del correo (los mismos SMTP_* con
+    que el portal manda las invitaciones). Sin esos datos, desactivados.
+    Con la verificación, cada cuenta confirma su email con un link (sirve
+    24 horas) al registrarse, o al próximo ingreso si ya existía; el portal
+    la exige para unirse a un grupo. El link de «Olvidé mi contraseña» sirve
+    30 minutos y al seguirlo se cierran las demás sesiones de la cuenta. Las
+    plantillas de los correos están en
     infra/openremote/deployment/keycloak/themes/openremote/email;
   - roles de un usuario nuevo: restricted_user + read:assets +
     write:attributes + read:insights (sólo ve y maneja sus placas);
@@ -56,6 +59,9 @@ PORTAL_TOKEN_SECONDS = 300
 # Cuánto sirve el link de «Olvidé mi contraseña» (Keycloak trae 5 minutos:
 # poco para un correo que puede tardar en llegar)
 RESET_LINK_SECONDS = 30 * 60
+# Cuánto sirve el link para confirmar el email: un día, porque se puede abrir
+# tarde y no da acceso a nada que no tenga ya quien lee esa casilla
+VERIFY_LINK_SECONDS = 24 * 3600
 # Copia del flujo "reset credentials" de Keycloak, con un paso más
 RESET_FLOW = "ppc reset credentials"
 SERVICE_CLIENTS = {
@@ -252,9 +258,11 @@ def main():
     # cuando se edita el realm desde su consola (sólo completa el que falta, y
     # con sus propias variables OR_EMAIL_*, que acá no se usan).
     smtp = smtp_settings(env)
+    attributes = (request("GET", admin, token) or {}).get("attributes") or {}
     request("PUT", admin, token, {
-        "smtpServer": smtp or {}, "resetPasswordAllowed": smtp is not None,
+        "smtpServer": smtp or {}, "resetPasswordAllowed": smtp is not None, "verifyEmail": smtp is not None,
         "actionTokenGeneratedByUserLifespan": RESET_LINK_SECONDS,
+        "attributes": {**attributes, "actionTokenGeneratedByUserLifespan.verify-email": str(VERIFY_LINK_SECONDS)},
         "registrationAllowed": True, "registrationEmailAsUsername": True,
         "loginWithEmailAllowed": True, "duplicateEmailsAllowed": False, "rememberMe": True,
         "internationalizationEnabled": True, "supportedLocales": ["es", "en"], "defaultLocale": "es",
@@ -274,9 +282,10 @@ def main():
     if smtp:
         how = "TLS" if smtp["ssl"] == "true" else "STARTTLS" if smtp["starttls"] == "true" else "sin cifrar"
         print(f"Realm {REALM}: correo por {smtp['host']}:{smtp['port']} ({how}), de parte de {smtp['from']}; "
-              f"«Olvidé mi contraseña» activado (el link sirve {RESET_LINK_SECONDS // 60} minutos y cierra las demás sesiones)")
+              f"«Olvidé mi contraseña» activado (el link sirve {RESET_LINK_SECONDS // 60} minutos y cierra las demás sesiones); "
+              f"verificación de email activada (el link sirve {VERIFY_LINK_SECONDS // 3600} horas)")
     else:
-        print(f"Realm {REALM}: sin correo configurado (SMTP_HOST); «Olvidé mi contraseña» desactivado")
+        print(f"Realm {REALM}: sin correo configurado (SMTP_HOST); «Olvidé mi contraseña» y verificación de email desactivados")
     ensure_default_roles(admin, token)
 
     client = {
