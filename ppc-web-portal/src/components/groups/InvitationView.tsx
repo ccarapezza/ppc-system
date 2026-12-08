@@ -286,7 +286,8 @@ export function InvitationView() {
               <p className="text-[16px] font-semibold">Falta confirmar tu email</p>
               <p className="mt-1 text-[15px] leading-relaxed text-ink-soft">
                 Para unirte, PPC tiene que saber que <b className="[overflow-wrap:anywhere] font-semibold text-ink">{view.email}</b> es
-                tuyo. Entrá de nuevo y seguí el link del correo que te mandamos; después volvés acá.
+                tuyo. Tocá «Confirmar mi email»: después de entrar te llega un correo con un link, y al seguirlo volvés a esta
+                invitación.
               </p>
               <button type="button" onClick={() => void confirmEmail(view.email)} className="btn btn-primary mt-4">
                 Confirmar mi email
