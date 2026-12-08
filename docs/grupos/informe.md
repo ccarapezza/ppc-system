@@ -1,18 +1,18 @@
 # Grupos e invitaciones, y rango de VPD — informe
 
-Trabajo hecho el 7/12/2026 según [spec.md](spec.md) y [plan.md](plan.md). Los grupos y las invitaciones están en producción. El envío por correo y «Olvidé mi contraseña» están hechos y probados en esta PC; en producción esperan los datos del servicio de correo, que tenés que cargar vos.
+Trabajo hecho el 7/12/2026 según [spec.md](spec.md) y [plan.md](plan.md), más lo que decidiste el 8/12 ([al final](#después-lo-que-decidiste-el-812)). Los grupos y las invitaciones están en producción. El envío por correo, la verificación de email y «Olvidé mi contraseña» están hechos y probados en esta PC; en producción esperan los datos del servicio de correo, que tenés que cargar vos.
 
 ## Estado al terminar
 
 | Qué | Estado |
 |---|---|
-| Código | Commiteado y pusheado en `feat/base-platform` (de `7520239` a `4fd39d0`, más este informe) |
+| Código | Commiteado y pusheado en `feat/base-platform` (de `7520239` en adelante) |
 | Portal (`app.cc-lab.space`) | Desplegado: rango de VPD en el historial, grupos, pantalla del grupo e invitaciones con **Copiar link** |
 | Correo de las invitaciones | Desplegado y **apagado**: `infra/vps/.env` no tiene datos SMTP. El portal arranca avisando que no manda correo y ofrece el link |
-| «Olvidé mi contraseña» | Hecho y probado en esta PC. Los archivos están en el VPS; **en producción no se aplicó nada** |
-| PostgreSQL del VPS | Base nueva `ppc_portal`, con su usuario. Las de OpenRemote, Keycloak y hawkBit no se tocaron |
-| Tus datos | Un grupo, «Placas de Christian», con tus tres placas y vos como dueño. Sin invitaciones pendientes. Los vínculos en OpenRemote son los mismos que antes |
-| Keycloak y OpenRemote de producción | Sin cambios de configuración |
+| Verificación de email y «Olvidé mi contraseña» | Hechos y probados en esta PC. Las plantillas de los correos están en el VPS y Keycloak ya las tomó; **falta activarlos** con `setup_keycloak.py`, que necesita los datos SMTP |
+| PostgreSQL del VPS | Base nueva `ppc_portal`, con su usuario. El superusuario tiene clave propia desde el 8/12. Las bases de OpenRemote, Keycloak y hawkBit no se tocaron |
+| Tus datos | Un grupo, «Placas de Christian», con vos como dueño. El 8/12 tenía 2 placas (Riego C3 y C3 de pruebas) y una persona más que sumaste vos, como miembro |
+| Keycloak de producción | Reiniciado el 8/12 (con la clave nueva y las plantillas). Su configuración no cambió: el correo, la verificación y la recuperación siguen apagados |
 | Placas | Sin firmware nuevo y sin ninguna orden. **Riego C3 no se desvinculó, no se movió y no regó** |
 
 ## Lo que necesito de vos
@@ -29,18 +29,17 @@ Sin esto todo anda igual, menos el envío de correos: las invitaciones se mandan
    ```
 
 4. **Desplegar**: `infra/vps/deploy.sh`. Con eso el portal ya manda las invitaciones.
-5. **Activar «Olvidé mi contraseña»**:
+5. **Activar los correos de Keycloak** (verificación de email y «Olvidé mi contraseña»):
 
    ```bash
-   ssh cc-lab-contabo /opt/ppc/src/infra/vps/server.sh restart keycloak   # sólo la primera vez
    infra/vps/admin.sh python3 infra/openremote/poc/setup_keycloak.py
    ```
 
-   El reinicio es alrededor de un minuto en que nadie puede ingresar; las sesiones abiertas y las placas no se enteran. No lo hice porque el plan decía «sin reinicio»: es tu decisión. Sin el reinicio la recuperación anda, pero el correo llega con la plantilla de OpenRemote, en inglés.
+   El reinicio de Keycloak que hacía falta para las plantillas ya está hecho.
 
-6. **Dos pruebas con tu casilla**: invitar a un email tuyo y ver si llega a la bandeja o a spam; y pedir «¿Has olvidado tu contraseña?» en la pantalla de ingreso.
+6. **Tres pruebas con tu casilla**: invitar a un email tuyo y ver si llega a la bandeja o a spam; ingresar y confirmar tu email con el correo que te llega; y pedir «¿Has olvidado tu contraseña?» en la pantalla de ingreso.
 
-Los pasos 4 y 5 los puedo hacer yo cuando me avises que los datos están cargados.
+Los pasos 4 y 5 los puedo hacer yo cuando me avises que los datos están cargados. Hay que hacerlos juntos: con el paso 4 el portal ya exige el email verificado para unirse a un grupo, y recién con el 5 Keycloak lo pide.
 
 ## Lo que pediste y cómo quedó
 
@@ -147,23 +146,54 @@ En producción, la segunda cuenta se probó en un grupo aparte con la C3 de prue
 
 ## Para que sepas
 
-- **Cualquiera con el link de una invitación puede usarlo si esa dirección todavía no tiene cuenta**, registrándose con ella. Por eso el portal pide mandarlo en un mensaje privado y se entra como Miembro. Se cierra verificando el email (ver abajo).
+- **Mientras no haya correo, cualquiera con el link de una invitación puede usarlo si esa dirección todavía no tiene cuenta**, registrándose con ella. Por eso el portal pide mandarlo en un mensaje privado y se entra como Miembro. Con el correo se cierra: unirse exige el email verificado.
 - **Los vínculos de las placas se manejan sólo desde el portal.** Uno hecho a mano en OpenRemote para una placa que está en un grupo se borra en la siguiente corrección.
 - **Una placa de segunda mano** sigue en el grupo de quien la tenía hasta que la desvincule.
 - **Keycloak no limita cuántas veces se pide el correo de recuperación** para una dirección. Si la persona no sigue el link, no cambia nada.
 - **La clave SMTP queda guardada también en la base de Keycloak** cuando se active la recuperación.
-- **El superusuario del PostgreSQL del VPS usa la clave de fábrica** de la imagen de OpenRemote. No está publicado hacia afuera, pero lo alcanza cualquier contenedor de la red del stack. Cambiarla toca la base de producción: no lo hice.
 - **Los grupos están en el mismo PostgreSQL que todo lo demás**, que sigue sin respaldo automático.
-- **En producción quedó la segunda cuenta de prueba** que preveía el plan, con un email sin casilla. No pertenece a ningún grupo; sus datos están en `.secrets`.
-- **`.secrets` tiene permisos 664** (lo puede leer cualquier usuario de esta PC). No lo cambié.
-- En el Keycloak **local** de esta PC quedó el flujo de recuperación nuevo, con el correo apagado.
-
-## Decisiones pendientes
-
-1. **Verificar el email al registrarse** y exigirlo para aceptar una invitación. Con eso el link deja de servirle a quien no es dueño de la casilla, y se puede volver a invitar directamente como Dueño. Necesita el correo andando. Los usuarios que ya existen tendrían que verificar el suyo la próxima vez que ingresen.
-2. **Reinicio de Keycloak** para la plantilla del correo de recuperación (paso 5 de arriba).
-3. **Clave del superusuario de PostgreSQL**: si querés que la cambie.
+- **En producción quedó la segunda cuenta de prueba** que preveía el plan, con un email sin casilla. No pertenece a ningún grupo; sus datos están en `.secrets`. El 8/12 la marqué con el email verificado, para que siga pudiendo entrar cuando se active la verificación.
+- En el Keycloak **local** de esta PC quedaron el flujo de recuperación nuevo y el link de verificación de 24 horas, con el correo apagado.
 
 ## Lo que sigue
 
 Fuera de este trabajo, como estaba en el plan: rol «sólo ver» y permisos por placa (necesita que las órdenes pasen por el servidor del portal), rango de VPD por etapa del cultivo, y respaldo automático de la base.
+
+## Después: lo que decidiste el 8/12
+
+Elegiste las tres cosas que quedaban: verificar los emails, reiniciar Keycloak y cambiar la clave del superusuario de PostgreSQL. También corregí los permisos de `.secrets`.
+
+### Clave del superusuario de PostgreSQL
+
+- Tiene clave propia, al azar, en `PG_SUPERUSER_PASSWORD` de `infra/vps/.env` (la generó `deploy.sh`). `server.sh up` se la pone en cada despliegue (`pg-superuser.sql`), antes de levantar Keycloak y OpenRemote, que entran con ella.
+- El contenedor de PostgreSQL no se reinició. Se recrearon Keycloak y OpenRemote (unos dos minutos sin ingreso). Las placas hablan con el broker, que no se reinició; el puente de OpenRemote con el broker se reconectó solo.
+- Comprobado en producción: Keycloak y OpenRemote entran con la clave nueva, sin un solo error de clave en los registros; la clave de fábrica queda rechazada; el portal y tu ingreso andan.
+- Antes lo repetí entero en el stack local (y lo dejé como estaba).
+
+### Reinicio de Keycloak
+
+Fue parte del cambio de clave (Keycloak se recreó) y otra vez después de desplegar la plantilla nueva de verificación. Keycloak ya tiene las plantillas propias: cuando se activen los correos, no hace falta reiniciarlo.
+
+### Verificación de email
+
+Se enciende con el correo: el mismo `setup_keycloak.py` que activa «Olvidé mi contraseña» activa la verificación. Sin correo todo sigue como hasta ahora.
+
+- **Registrarse** pide nombre y email. Keycloak manda un correo para confirmarlo y, al seguir el link, pide elegir la contraseña. Ese orden es el de Keycloak 26.7.5 cuando verifica emails, y es el que recomienda. El link sirve 24 horas.
+- **Las cuentas de antes** (la tuya y la de la persona que sumaste) confirman su email la próxima vez que ingresen: Keycloak les manda el correo y no las deja seguir hasta confirmarlo. Las sesiones abiertas siguen andando hasta que venzan.
+- **Unirse a un grupo exige el email verificado.** Quien abre una invitación sin haberlo confirmado ve «Falta confirmar tu email» y un botón que lo lleva a confirmarlo y lo devuelve a la invitación. El link de la invitación queda guardado en el navegador (hasta usarlo, salir de la cuenta o 24 horas), así sigue aunque la persona abra el correo de confirmación en otra pestaña.
+- **Con el email verificado se invita como Miembro o como Dueño**: el panel del grupo muestra el selector de rol. Sin correo sigue siendo sólo Miembro.
+- Si la persona abre el link de confirmación en otro navegador (por ejemplo, el del celular), confirma y elige la contraseña ahí, y Keycloak termina en «Cuenta actualizada». Para unirse vuelve a abrir la invitación e ingresa.
+
+![Invitar eligiendo el rol](img/invitar-rol.png) ![Falta confirmar el email](img/confirmar-email.png)
+
+![El correo para confirmar el email](img/correo-verificacion.png)
+
+| Prueba | Resultado |
+|---|---|
+| Pruebas unitarias del portal | 75 de 75 |
+| Servicio contra un PostgreSQL desechable | 90 de 90 (2 nuevas: con verificación se invita como dueño y unirse la exige; sin ella no cambia nada) |
+| Portal en navegador, con Keycloak y nube simulados | Grupos 110 de 110; correo 49 de 49 (14 nuevas: registrarse, confirmar en otra pestaña y unirse; invitar como Dueño; una cuenta de antes que confirma y se une). Sesión 62 de 62, confirmación 30 de 30 e historial 66 de 66, sin cambios |
+| Keycloak local real, con un servidor de correo de prueba | 33 de 33: registro sin contraseña, correo en español con un solo link que vence en 24 horas, confirmar en otra pestaña y elegir la clave, confirmar en otro navegador, cuenta de antes que confirma al ingresar, reingreso con la sesión viva, «Olvidé mi contraseña» sin cambios |
+| Editar el realm desde OpenRemote y reiniciar el manager | 3 de 3: la verificación y el link de 24 horas siguen |
+| Clave nueva del superusuario | Stack local y producción: los servicios entran, la clave de fábrica no |
+
