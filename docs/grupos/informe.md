@@ -1,6 +1,6 @@
 # Grupos e invitaciones, y rango de VPD — informe
 
-Trabajo hecho el 7/12/2026 según [spec.md](spec.md) y [plan.md](plan.md), más lo que decidiste el 8/12 ([al final](#después-lo-que-decidiste-el-812)). Los grupos y las invitaciones están en producción. El envío por correo, la verificación de email y «Olvidé mi contraseña» están hechos y probados en esta PC; en producción esperan los datos del servicio de correo, que tenés que cargar vos.
+Trabajo hecho el 7/12/2026 según [spec.md](spec.md) y [plan.md](plan.md), más lo del 8/12 ([al final](#después-lo-que-decidiste-el-812)). Todo está en producción, con el correo encendido desde el 8/12: sale por el Mailu propio (`mail.westcode.com.ar`) como `ppc@cc-lab.space`.
 
 ## Estado al terminar
 
@@ -8,38 +8,20 @@ Trabajo hecho el 7/12/2026 según [spec.md](spec.md) y [plan.md](plan.md), más 
 |---|---|
 | Código | Commiteado y pusheado en `feat/base-platform` (de `7520239` en adelante) |
 | Portal (`app.cc-lab.space`) | Desplegado: rango de VPD en el historial, grupos, pantalla del grupo e invitaciones con **Copiar link** |
-| Correo de las invitaciones | Desplegado y **apagado**: `infra/vps/.env` no tiene datos SMTP. El portal arranca avisando que no manda correo y ofrece el link |
-| Verificación de email y «Olvidé mi contraseña» | Hechos y probados en esta PC. Las plantillas de los correos están en el VPS y Keycloak ya las tomó; **falta activarlos** con `setup_keycloak.py`, que necesita los datos SMTP |
+| Correo de las invitaciones | **Encendido** (8/12): sale por `mail.westcode.com.ar:465` como `PPC <ppc@cc-lab.space>`. La invitación de prueba llegó a la bandeja principal de Gmail |
+| Verificación de email y «Olvidé mi contraseña» | **Activados** en Keycloak (8/12). Las cuentas de antes confirman su email al próximo ingreso |
 | PostgreSQL del VPS | Base nueva `ppc_portal`, con su usuario. El superusuario tiene clave propia desde el 8/12. Las bases de OpenRemote, Keycloak y hawkBit no se tocaron |
 | Tus datos | Un grupo, «Placas de Christian», con vos como dueño. El 8/12 tenía 2 placas (Riego C3 y C3 de pruebas) y una persona más que sumaste vos, como miembro |
 | Keycloak de producción | Reiniciado el 8/12 (con la clave nueva y las plantillas). Su configuración no cambió: el correo, la verificación y la recuperación siguen apagados |
 | Placas | Sin firmware nuevo y sin ninguna orden. **Riego C3 no se desvinculó, no se movió y no regó** |
 
-## Lo que necesito de vos
+## Lo que falta probar con tu casilla
 
-Sin esto todo anda igual, menos el envío de correos: las invitaciones se mandan copiando el link.
+1. **Confirmar tu email.** Al ingresar, Keycloak te lo pide y te manda un correo. Tu cuenta tiene el idioma en inglés, así que llega como «Confirm your email for PPC»; podés cambiar a español en la pantalla de ingreso.
+2. **«¿Has olvidado tu contraseña?»** en la pantalla de ingreso (no cambia nada hasta que seguís el link).
+3. Si alguno cae en spam, marcarlo como «No es spam»: el dominio es nuevo para Gmail.
 
-1. **Elegir un servicio de correo transaccional** que entregue por SMTP y abrir la cuenta, con `cc-lab.space` como dominio de envío.
-2. **Cargar en Cloudflare** los registros SPF, DKIM y DMARC que te indique ese servicio para `cc-lab.space`. Sin ellos los correos van a spam.
-3. **Cargar en `infra/vps/.env`** `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` y `MAIL_FROM`. Los valores con espacios o símbolos van entre comillas, porque el archivo lo lee bash:
-
-   ```bash
-   SMTP_PASSWORD='ab$cd#ef'
-   MAIL_FROM="PPC <invitaciones@cc-lab.space>"
-   ```
-
-4. **Desplegar**: `infra/vps/deploy.sh`. Con eso el portal ya manda las invitaciones.
-5. **Activar los correos de Keycloak** (verificación de email y «Olvidé mi contraseña»):
-
-   ```bash
-   infra/vps/admin.sh python3 infra/openremote/poc/setup_keycloak.py
-   ```
-
-   El reinicio de Keycloak que hacía falta para las plantillas ya está hecho.
-
-6. **Tres pruebas con tu casilla**: invitar a un email tuyo y ver si llega a la bandeja o a spam; ingresar y confirmar tu email con el correo que te llega; y pedir «¿Has olvidado tu contraseña?» en la pantalla de ingreso.
-
-Los pasos 4 y 5 los puedo hacer yo cuando me avises que los datos están cargados. Hay que hacerlos juntos: con el paso 4 el portal ya exige el email verificado para unirse a un grupo, y recién con el 5 Keycloak lo pide.
+El correo, los registros DNS de `cc-lab.space` (MX, SPF, DKIM, DMARC y autoconfiguración, creados el 8/12 con tu token de Cloudflare) y los datos SMTP de `infra/vps/.env` ya están.
 
 ## Lo que pediste y cómo quedó
 
@@ -196,4 +178,12 @@ Se enciende con el correo: el mismo `setup_keycloak.py` que activa «Olvidé mi 
 | Keycloak local real, con un servidor de correo de prueba | 33 de 33: registro sin contraseña, correo en español con un solo link que vence en 24 horas, confirmar en otra pestaña y elegir la clave, confirmar en otro navegador, cuenta de antes que confirma al ingresar, reingreso con la sesión viva, «Olvidé mi contraseña» sin cambios |
 | Editar el realm desde OpenRemote y reiniciar el manager | 3 de 3: la verificación y el link de 24 horas siguen |
 | Clave nueva del superusuario | Stack local y producción: los servicios entran, la clave de fábrica no |
+
+### Correo encendido
+
+- DNS de `cc-lab.space`, con los registros que generó Mailu: MX, SPF, DKIM, DMARC (`p=reject`), `autoconfig`/`autodiscover` y SRV. Los dos TLSA del archivo son de `westcode.com.ar` y no van en esta zona.
+- Tu Mailu responde en el **465** (TLS) con certificado válido; el 587 no conecta, así que se usa el 465.
+- El portal arrancó con `[correo] las invitaciones se mandan por mail.westcode.com.ar:465 (tls)`. Invitación de prueba desde tu grupo a tu Gmail con `+ppc`: llegó en segundos a la bandeja principal. Quedó anulada.
+- `setup_keycloak.py` en producción: correo, verificación y recuperación activados. Contra el VPS tardaba más de lo que dura el token de administración de Keycloak (un minuto); ahora lo renueva solo.
+- Keycloak manda por tu Mailu: un pedido de recuperación para la cuenta de prueba salió firmado con DKIM y, como `ejemplo.test` no existe, Mailu lo rebotó a `ppc@cc-lab.space`.
 

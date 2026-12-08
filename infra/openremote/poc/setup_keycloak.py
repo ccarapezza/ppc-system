@@ -102,7 +102,22 @@ def save_env(updates):
     ENV_PATH.write_text("\n".join(lines) + "\n")
 
 
-def request(method, url, token=None, payload=None, form=None):
+# El token de administración de Keycloak dura un minuto, y contra el VPS (por
+# el túnel SSH) el script tarda más que eso. Se pide uno nuevo cuando vence:
+# los anteriores siguen sirviendo como nombre del de administración.
+_ADMIN = {"tokens": set(), "current": None, "renew": None}
+
+
+def admin_token(renew):
+    token = renew()
+    _ADMIN.update(current=token, renew=renew)
+    _ADMIN["tokens"].add(token)
+    return token
+
+
+def request(method, url, token=None, payload=None, form=None, _retry=True):
+    if token in _ADMIN["tokens"]:
+        token = _ADMIN["current"]
     headers = {}
     body = None
     if token:
@@ -119,6 +134,9 @@ def request(method, url, token=None, payload=None, form=None):
             data = r.read()
             return json.loads(data) if data else None
     except urllib.error.HTTPError as e:
+        if e.code == 401 and _retry and token in _ADMIN["tokens"]:
+            admin_token(_ADMIN["renew"])
+            return request(method, url, token, payload, form, _retry=False)
         sys.exit(f"{method} {url} -> {e.code}: {e.read().decode()[:400]}")
 
 
@@ -249,7 +267,7 @@ def main():
     if not origins:
         sys.exit(f"Falta PORTAL_URLS en {ENV_PATH}")
 
-    token = password_token(base, "admin-cli", env["OR_ADMIN_PASSWORD"])
+    token = admin_token(lambda: password_token(base, "admin-cli", env["OR_ADMIN_PASSWORD"]))
     ensure_realm(base, token, env["OR_ADMIN_PASSWORD"])
     admin = f"{base}/auth/admin/realms/{REALM}"
 
