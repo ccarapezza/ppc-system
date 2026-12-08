@@ -115,6 +115,11 @@ la primera vez y cada vez que cambie la plantilla. Es un minuto en que nadie pue
 sesiones abiertas y las placas no se enteran. Sin el reinicio la recuperación anda igual, pero el
 correo llega con la plantilla de OpenRemote.
 
+**Superusuario del PostgreSQL:** la imagen de OpenRemote lo crea con una clave de fábrica. `server.sh
+up` le pone la de `PG_SUPERUSER_PASSWORD` (`pg-superuser.sql`) antes de levantar Keycloak y
+OpenRemote, que entran con ella; `deploy.sh` la genera si el `.env` no la tiene. Los scripts entran
+por el socket del contenedor, que no pide clave.
+
 **Certificado de las placas:** vale 397 días. `deploy.sh` lo renueva solo si
 faltan menos de 30. Después: `server.sh certs` (el broker lo toma solo).
 

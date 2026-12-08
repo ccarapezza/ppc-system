@@ -49,6 +49,8 @@ services:
       - ../openremote/deployment:/deployment:ro
     environment:
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${OR_ADMIN_PASSWORD:?falta OR_ADMIN_PASSWORD}
+      # server.sh up se la pone al superusuario antes de levantar los servicios
+      KC_DB_PASSWORD: ${PG_SUPERUSER_PASSWORD:?falta PG_SUPERUSER_PASSWORD}
       KC_HOSTNAME: https://${OR_HOSTNAME:?falta OR_HOSTNAME}/auth
       JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=60 -XX:InitialRAMPercentage=25
 
@@ -62,6 +64,7 @@ services:
       keycloak: { condition: service_healthy }
     environment:
       OR_ADMIN_PASSWORD: ${OR_ADMIN_PASSWORD}
+      OR_DB_PASSWORD: ${PG_SUPERUSER_PASSWORD:?falta PG_SUPERUSER_PASSWORD}
       OR_HOSTNAME: ${OR_HOSTNAME}
       OR_WEBSERVER_ALLOWED_ORIGINS: ${PORTAL_URLS:?falta PORTAL_URLS}
       OR_SSL_PORT: "-1"

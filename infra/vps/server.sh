@@ -31,8 +31,12 @@ case "${1:-}" in
     # Sin atestaciones: llevan fecha, y una imagen "nueva" en cada build haría
     # reiniciar el broker (y cortar las placas) aunque nada haya cambiado
     BUILDX_NO_DEFAULT_ATTESTATIONS=1 dc build --pull
-    # hawkBit y el portal necesitan su base antes de arrancar
+    # hawkBit y el portal necesitan su base antes de arrancar, y Keycloak y
+    # OpenRemote la clave del superusuario
     dc up -d --wait postgresql
+    pw=$(sed -n 's/^PG_SUPERUSER_PASSWORD=//p' "$ENV_FILE")
+    [ -n "$pw" ] || { echo "falta PG_SUPERUSER_PASSWORD en $ENV_FILE (lo agrega deploy.sh)" >&2; exit 1; }
+    db_sql "$pw" pg-superuser.sql
     pw=$(sed -n 's/^HAWKBIT_DB_PASSWORD=//p' "$ENV_FILE")
     db_sql "$pw" ../hawkbit/db.sql
     pw=$(sed -n 's/^PORTAL_DB_PASSWORD=//p' "$ENV_FILE")
